@@ -16,11 +16,22 @@ export const CRISIS_HELPLINES = {
   aasra: { label: 'AASRA', number: '9820466627', availability: '24/7' },
 } as const;
 
+/**
+ * Display copy only. The backend's /api/pricing and /api/user/usage are the
+ * source of truth for limits and prices; these numbers must match the
+ * backend PLAN_CONFIG and are used for labels when no server value is loaded.
+ */
 export const PLANS = {
   free: { name: 'Free', messages: 20, refreshHours: 5 },
-  pro: { name: 'Pro', messages: 80, refreshHours: 4 },
-  ultimate: { name: 'Ultimate', messages: 200, refreshHours: 2 },
+  pro: { name: 'Pro', messages: 100, refreshHours: 3 },
+  ultimate: { name: 'Ultimate', messages: 100, refreshHours: 2 },
 } as const;
+
+/** Every new account gets this many days of free Premium, automatically. */
+export const TRIAL_DAYS = 7;
+
+/** Pro / Ultimate refill countdown starts once this share of messages is used. */
+export const REFILL_THRESHOLD_PERCENT = 75;
 
 export type PlanKey = keyof typeof PLANS;
 

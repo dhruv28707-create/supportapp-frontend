@@ -20,7 +20,7 @@ export interface PlanInfo {
   trialEndsAt: number | string | null;
   trialUsed: boolean;
   trialAvailable: boolean;
-  /** True only when the quota is exhausted and a refill countdown should be shown. */
+  /** True while the refill countdown is running (Pro/Ultimate: from 75% usage; free: near the limit). */
   showRefillTimer: boolean;
   messagesUsed: number;
   messagesTotal: number;
@@ -36,9 +36,24 @@ export interface PlanInfo {
   unlimited: boolean;
   /** Server placement hints for quota UI (null on older backends). */
   uiHints: QuotaUiHints | null;
+  /** Whole days left in the automatic 7-day trial (null when not on trial). */
+  trialDaysRemaining: number | null;
+  /** Personalities the user bought (empty on free, trial, and legacy plans). */
+  subscribedPersonas: string[];
+  /**
+   * Personalities the user can chat with right now, decided by the server.
+   * Null on older backends — the app then falls back to the old plan table.
+   */
+  accessiblePersonas: string[] | null;
+  /** Billing period of the current paid term. */
+  period: 'monthly' | 'yearly' | null;
+  /** Messages used at which the Pro/Ultimate refill countdown starts. */
+  refillThresholdMessages: number | null;
+  /** When the running refill countdown started (epoch ms), else null. */
+  refillStartedAt: number | null;
 }
 
-const DEFAULT_PLAN: PlanInfo = {
+export const DEFAULT_PLAN: PlanInfo = {
   plan: 'free',
   messagesRemaining: 0,
   nextRefreshAt: null,
@@ -57,6 +72,12 @@ const DEFAULT_PLAN: PlanInfo = {
   isDeveloper: false,
   unlimited: false,
   uiHints: null,
+  trialDaysRemaining: null,
+  subscribedPersonas: [],
+  accessiblePersonas: null,
+  period: null,
+  refillThresholdMessages: null,
+  refillStartedAt: null,
 };
 
 /** Max time to wait for one plan/usage request before giving up. */
@@ -211,6 +232,18 @@ export function usePlan() {
                 hideQuotaInChat: data.uiHints.hideQuotaInChat !== false,
               }
             : null,
+          trialDaysRemaining:
+            typeof data.trialDaysRemaining === 'number' ? data.trialDaysRemaining : null,
+          subscribedPersonas: Array.isArray(data.subscribedPersonas)
+            ? data.subscribedPersonas.filter((p: unknown) => typeof p === 'string')
+            : [],
+          accessiblePersonas: Array.isArray(data.accessiblePersonas)
+            ? data.accessiblePersonas.filter((p: unknown) => typeof p === 'string')
+            : null,
+          period: data.period === 'monthly' || data.period === 'yearly' ? data.period : null,
+          refillThresholdMessages:
+            typeof data.refillThresholdMessages === 'number' ? data.refillThresholdMessages : null,
+          refillStartedAt: typeof data.refillStartedAt === 'number' ? data.refillStartedAt : null,
         };
         setPlanInfo(fresh);
         setRefreshFailed(false);

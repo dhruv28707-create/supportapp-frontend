@@ -34,6 +34,9 @@ export default function UsageScreen() {
     showRefillTimer,
     isTrial,
     trialEndsAt,
+    trialDaysRemaining,
+    refillThresholdMessages,
+    subscribedPersonas,
     isDeveloper,
     unlimited,
     refreshFailed,
@@ -121,14 +124,26 @@ export default function UsageScreen() {
                 <Text style={styles.refillText}>💛 {refillLabel}</Text>
               )}
               {!showRefillTimer && typeof refreshHours === 'number' && (
-                <Text style={styles.hintText}>Refreshes every {refreshHours}h</Text>
+                <Text style={styles.hintText}>
+                  {(plan === 'pro' || plan === 'ultimate') && typeof refillThresholdMessages === 'number'
+                    ? `Your ${refreshHours}h refill starts once you've used ${refillThresholdMessages} messages.`
+                    : `Refreshes every ${refreshHours}h`}
+                </Text>
               )}
               {isLimitReached && !showRefillTimer && (
                 <Text style={styles.refillText}>Message limit reached — please try again in a bit.</Text>
               )}
               {isTrial && trialEndsAt && (
                 <Text style={styles.trialText}>
-                  Ultimate trial ends on {new Date(trialEndsAt).toLocaleDateString()}
+                  Premium trial ends on {new Date(trialEndsAt).toLocaleDateString()}
+                  {typeof trialDaysRemaining === 'number'
+                    ? ` · ${trialDaysRemaining} day${trialDaysRemaining === 1 ? '' : 's'} left`
+                    : ''}
+                </Text>
+              )}
+              {!isTrial && subscribedPersonas.length > 0 && (
+                <Text style={styles.hintText}>
+                  Your personalities: {subscribedPersonas.join(', ')}
                 </Text>
               )}
             </>

@@ -892,17 +892,20 @@ export default function ChatScreen() {
           if (errData.code === 'persona_locked') {
             // Developers always have every persona — never show an upgrade prompt.
             Alert.alert(
-              isDeveloper ? 'Persona unavailable' : 'Upgrade required',
+              isDeveloper ? 'Persona unavailable' : 'Personality locked',
               errData.error || (isDeveloper
                 ? 'This persona is currently unavailable.'
-                : 'This personality requires a paid plan.'),
+                : "This personality isn't part of your plan. Subscribe to it to unlock it."),
               isDeveloper
                 ? undefined
                 : [{ text: 'Not now', style: 'cancel' }, {
-                    text: 'Upgrade ✨',
+                    text: 'Subscribe ✨',
                     onPress: () => navigation.navigate("Paywall"),
                   }],
             );
+            // Our cached plan was out of date (e.g. the trial just ended):
+            // re-read it so the lobby locks match the server.
+            refreshPlan().catch(() => {});
             return;
           }
           throw new Error(errData.error || "Backend request failed");

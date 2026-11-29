@@ -291,6 +291,9 @@ export default function SettingsScreen() {
   const planKey: PlanKey = (plan === 'pro' || plan === 'ultimate') ? plan : 'free';
   const planStyle = PLAN_COLORS[planKey] ?? PLAN_COLORS.free;
   const planInfo = PLANS[planKey];
+  // Free users choose personalities; paid (non-trial) users can add more.
+  const isFreePlan: boolean = planKey === 'free';
+  const canManagePersonas = !isDeveloper && (isFreePlan || !isTrial);
   const fullName = userProfile
     ? `${userProfile.firstName ?? ""} ${userProfile.lastName ?? ""}`.trim()
     : "Loading...";
@@ -373,18 +376,20 @@ export default function SettingsScreen() {
               )}
               {!isDeveloper && isTrial && trialEndsAt && (
                 <Text style={styles.planExpires}>
-                  Ultimate trial ends on {new Date(trialEndsAt).toLocaleDateString()}
+                  Premium trial ends on {new Date(trialEndsAt).toLocaleDateString()}
                 </Text>
               )}
               <Text style={styles.viewUsage}>View usage →</Text>
             </TouchableOpacity>
-            {!isDeveloper && planKey === 'free' && (
+            {canManagePersonas && (
               <TouchableOpacity
                 style={styles.upgradeBtn}
                 onPress={() => navigation.navigate("Paywall")}
                 activeOpacity={0.85}
               >
-                <Text style={styles.upgradeBtnText}>Upgrade</Text>
+                <Text style={styles.upgradeBtnText}>
+                  {isFreePlan ? 'Choose personalities' : 'Add personalities'}
+                </Text>
               </TouchableOpacity>
             )}
           </View>

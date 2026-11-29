@@ -136,23 +136,26 @@ const religions = [
 
 export default function LobbyScreen() {
   const navigation = useNavigation<LobbyNavProp>();
-  const { plan, isDeveloper, unlimited } = useToken();
+  const { plan, isDeveloper, unlimited, accessiblePersonas, isTrial } = useToken();
   const [selected, setSelected] = useState("Father");
   const [showReligionModal, setShowReligionModal] = useState(false);
   const [selectedReligion, setSelectedReligion] = useState("spiritual");
 
-  // Which personas are unlocked depends on the SERVER plan: free = family,
-  // Pro adds Best Friend + Mentor, Ultimate adds Guide + Stranger. Server-
-  // granted developers and unlimited accounts get all of them. Locks are
-  // never decided from purchase history or cached client flags.
+  // Which personalities are unlocked is decided by the SERVER: the free ones,
+  // every one during the 7-day trial, and whichever the user subscribed to.
+  // The server sends the final list as `accessiblePersonas`; the old
+  // plan-based table below is only a fallback for backends that predate it.
+  // Locks are never decided from purchase history or cached client flags.
   const tierList = (TIER_UNLOCKS as Record<string, readonly string[]>)[String(plan)];
   const unlockedPersonalities: readonly string[] =
     isDeveloper || unlimited
       ? VALID_PERSONALITIES
-      : tierList ?? TIER_UNLOCKS.free;
+      : accessiblePersonas ?? tierList ?? TIER_UNLOCKS.free;
 
-  const planNeededLabel = (personaId: string) =>
-    getRequiredPlan(personaId) === 'ultimate' ? 'Ultimate' : 'Pro';
+  const lockedMessage = (personaId: string) =>
+    accessiblePersonas
+      ? `${personaId} isn't part of your plan yet. Subscribe to it to unlock!`
+      : `${personaId} needs the ${getRequiredPlan(personaId) === 'ultimate' ? 'Ultimate' : 'Pro'} plan. Upgrade to unlock!`;
 
   useEffect(() => {
     if (!unlockedPersonalities.includes(selected)) {
@@ -164,10 +167,10 @@ export default function LobbyScreen() {
     if (!unlockedPersonalities.includes(id)) {
       Alert.alert(
         "Locked 🔒",
-        `${id} needs the ${planNeededLabel(id)} plan. Upgrade to unlock!`,
+        lockedMessage(id),
         [
           { text: "Maybe Later", style: "cancel" },
-          { text: "Upgrade ✨", onPress: ()=> navigation.navigate("Paywall") },
+          { text: isTrial ? "See plans ✨" : "Subscribe ✨", onPress: () => navigation.navigate("Paywall") },
         ]
       );
       return;
@@ -187,10 +190,10 @@ export default function LobbyScreen() {
     if (!unlockedPersonalities.includes(selected)) {
       Alert.alert(
         "Locked 🔒",
-        `${selected} needs the ${planNeededLabel(selected)} plan. Upgrade to unlock!`,
+        lockedMessage(selected),
         [
           { text: "Maybe Later", style: "cancel" },
-          { text: "Upgrade ✨", onPress: () => navigation.navigate("Paywall") },
+          { text: "Subscribe ✨", onPress: () => navigation.navigate("Paywall") },
         ]
       );
       return;

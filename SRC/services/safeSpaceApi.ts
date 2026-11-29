@@ -32,6 +32,40 @@ export interface PlanState {
     hideQuotaInLobby: boolean;
     hideQuotaInChat: boolean;
   } | null;
+  trialDaysRemaining: number | null;
+  subscribedPersonas: string[];
+  accessiblePersonas: string[] | null;
+  period: 'monthly' | 'yearly' | null;
+  refillThresholdMessages: number | null;
+  refillStartedAt: number | null;
+}
+
+export type PaidPlan = 'pro' | 'ultimate';
+export type BillingPeriod = 'monthly' | 'yearly';
+
+/** GET /api/pricing */
+export interface PricingCatalog {
+  currency: 'INR';
+  trial: { days: number; automatic: boolean };
+  periods: BillingPeriod[];
+  plans: { id: PaidPlan; messageLimit: number; refreshHours: number; refillThresholdMessages: number }[];
+  freePersonalities: string[];
+  personalities: {
+    id: string;
+    prices: Record<PaidPlan, Record<BillingPeriod, { amountPaise: number; amount: number }>>;
+  }[];
+}
+
+/** POST /api/pricing/quote — the exact amount the order will charge. */
+export interface PriceQuote {
+  plan: PaidPlan;
+  period: BillingPeriod;
+  tier: string;
+  personas: string[];
+  lines: { personality: string; amountPaise: number }[];
+  totalPaise: number;
+  total: number;
+  currency: 'INR';
 }
 
 export interface PlanOption {
@@ -119,6 +153,17 @@ function toPlanState(data: any): PlanState {
           hideQuotaInChat: data.uiHints.hideQuotaInChat !== false,
         }
       : null,
+    trialDaysRemaining: typeof data?.trialDaysRemaining === 'number' ? data.trialDaysRemaining : null,
+    subscribedPersonas: Array.isArray(data?.subscribedPersonas)
+      ? data.subscribedPersonas.filter((p: unknown) => typeof p === 'string')
+      : [],
+    accessiblePersonas: Array.isArray(data?.accessiblePersonas)
+      ? data.accessiblePersonas.filter((p: unknown) => typeof p === 'string')
+      : null,
+    period: data?.period === 'monthly' || data?.period === 'yearly' ? data.period : null,
+    refillThresholdMessages:
+      typeof data?.refillThresholdMessages === 'number' ? data.refillThresholdMessages : null,
+    refillStartedAt: typeof data?.refillStartedAt === 'number' ? data.refillStartedAt : null,
   };
 }
 
@@ -170,7 +215,40 @@ export async function fetchPlans(): Promise<{ currency: string; options: PlanOpt
   }
 }
 
-/** POST /api/trial/start */
+/** GET /api/pricing — per-personality prices for every plan and period. */
+export async function fetchPricing(): Promise<PricingCatalog> {
+  try {
+    const res = await apiFetch('/api/pricing');
+    return await parseOrThrow<PricingCatalog>(res);
+  } catch (e) {
+    // The catalog is public; if the token path fails, read it anonymously.
+    if (e instanceof TrialApiError) throw e;
+    const res = await fetch(`${BACKEND_URL}/api/pricing`);
+    return await parseOrThrow<PricingCatalog>(res);
+  }
+}
+
+/**
+ * POST /api/pricing/quote — ask the server for the exact total of a
+ * selection. The UI shows THIS number (never a locally summed one), and the
+ * order endpoint charges the same figure.
+ */
+export async function fetchQuote(
+  personas: string[],
+  plan: PaidPlan,
+  period: BillingPeriod,
+): Promise<PriceQuote> {
+  const res = await apiFetch('/api/pricing/quote', {
+    method: 'POST',
+    body: JSON.stringify({ personas, plan, period }),
+  });
+  return parseOrThrow<PriceQuote>(res);
+}
+
+/**
+ * POST /api/trial/start — DEPRECATED. The 7-day trial now starts by itself
+ * when the account is created; the app no longer calls this.
+ */
 export async function startUltimateTrial(): Promise<{
   success: true;
   isTrial: true;
@@ -199,12 +277,33 @@ export function createPaymentOrder(tier: string): Promise<{
   );
 }
 
+/** POST /api/payment-order for a personality selection. */
+export function createPersonaOrder(
+  personas: string[],
+  plan: PaidPlan,
+  period: BillingPeriod,
+): Promise<{
+  orderId: string;
+  amount: number;
+  currency: string;
+  keyId: string;
+  personas: string[];
+  plan: PaidPlan;
+  period: BillingPeriod;
+}> {
+  return apiFetch('/api/payment-order', {
+    method: 'POST',
+    body: JSON.stringify({ personas, plan, period }),
+  }).then((res) => parseOrThrow(res));
+}
+
 /** POST /api/payment-verify */
 export function verifyPayment(p: RazorpayCheckoutResult): Promise<{
   success: boolean;
   plan: Plan;
   expiresAt: string | null;
   alreadyVerified?: boolean;
+  personas?: string[];
 }> {
   return apiFetch('/api/payment-verify', {
     method: 'POST',
@@ -215,6 +314,7 @@ export function verifyPayment(p: RazorpayCheckoutResult): Promise<{
       plan: Plan;
       expiresAt: string | null;
       alreadyVerified?: boolean;
+      personas?: string[];
     }>(res),
   );
 }
