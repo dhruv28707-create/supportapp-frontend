@@ -24,7 +24,7 @@ export const CRISIS_HELPLINES = {
 export const PLANS = {
   free: { name: 'Free', messages: 20, refreshHours: 5 },
   pro: { name: 'Pro', messages: 100, refreshHours: 3 },
-  ultimate: { name: 'Ultimate', messages: 100, refreshHours: 2 },
+  ultimate: { name: 'Ultimate', messages: 200, refreshHours: 2 },
 } as const;
 
 /** Every new account gets this many days of free Premium, automatically. */
