@@ -8,7 +8,7 @@ import {
   Alert,
   ActivityIndicator,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../navigation/AppNavigator";
@@ -62,6 +62,9 @@ export default function PaywallScreen() {
   type PaywallNavProp = NativeStackNavigationProp<RootStackParamList>;
 
   const navigation = useNavigation<PaywallNavProp>();
+  // The screen only reserves the top edge, so the bottom bar must clear the
+  // system navigation buttons / gesture bar itself.
+  const insets = useSafeAreaInsets();
   const {
     plan,
     refreshPlan,
@@ -537,7 +540,7 @@ export default function PaywallScreen() {
       </ScrollView>
 
       {catalog && !catalogError && !everyPersonaOwned && (
-        <View style={styles.bottomBar}>
+        <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
           <View style={styles.bottomInfo}>
             <Text style={styles.bottomCount}>
               {selected.length === 0
