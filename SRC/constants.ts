@@ -94,10 +94,11 @@ export function isStrangerPersonality(personality: string | null | undefined): b
   return personality === STRANGER_PERSONALITY;
 }
 
-/** Free personas. Must match FREE_PERSONALITIES in the backend constants. */
+/**
+ * Free personas: all that is left once the 7-day trial ends. Must match
+ * FREE_PERSONALITIES in the backend constants.
+ */
 export const FREE_PERSONALITIES: readonly string[] = [
-  'Father',
-  'Mother',
   'Brother',
   'Sister',
 ];
@@ -115,7 +116,7 @@ export const VALID_RELIGIONS = [
 export type ReligionSubType = typeof VALID_RELIGIONS[number];
 
 export const TIER_UNLOCKS: Record<PlanKey, string[]> = {
-  free: ['Father', 'Mother', 'Brother', 'Sister'],
+  free: ['Brother', 'Sister'],
   pro: ['Father', 'Mother', 'Brother', 'Sister', 'Best Friend', 'Mentor'],
   ultimate: ['Father', 'Mother', 'Brother', 'Sister', 'Best Friend', 'Mentor', 'Guide', 'Stranger'],
 };
@@ -128,7 +129,7 @@ export function getRequiredPlan(personality: string): 'free' | 'pro' | 'ultimate
 }
 
 /** Persona shown whenever a requested one is missing or unknown. Free on every plan. */
-export const FALLBACK_PERSONALITY = 'Father';
+export const FALLBACK_PERSONALITY = 'Brother';
 
 export const PLAN_COLORS: Record<string, { bg: string; text: string; border: string }> = {
   free: { bg: '#F0DCC8', text: '#7A4A1A', border: '#C8702A' },

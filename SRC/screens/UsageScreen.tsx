@@ -13,6 +13,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { useToken } from "../context/TokenContext";
 import DeveloperBadge from "../components/DeveloperBadge";
+import RefundCard from "../components/RefundCard";
 import { PLAN_COLORS, PLANS, PlanKey } from "../constants";
 import { useCountdown, formatCountdown, formatRefreshIn } from "../hooks/useCountdown";
 import { colors } from "../theme";
@@ -159,6 +160,9 @@ export default function UsageScreen() {
             </Text>
           </TouchableOpacity>
         )}
+
+        {/* Renders only while the user has a purchase from the last 24 hours. */}
+        <RefundCard />
 
         {!quotaExempt && (
           <Text style={styles.note}>

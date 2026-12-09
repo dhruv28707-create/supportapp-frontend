@@ -319,6 +319,68 @@ export function verifyPayment(p: RazorpayCheckoutResult): Promise<{
   );
 }
 
+// --- Refunds ---------------------------------------------------------------
+// The server decides every amount and every deadline; the app only shows what
+// these calls return.
+
+export interface RefundableOrder {
+  orderId: string;
+  personas: string[];
+  plan: string | null;
+  period: string | null;
+  /** What the user paid, in paise. */
+  paidAmountPaise: number;
+  refundPercent: number;
+  refundLabel: 'full' | 'half' | 'quarter';
+  /** What they would get back right now, in paise. */
+  refundAmountPaise: number;
+  paidAt: string;
+  /** When the current refund level ends and a smaller one starts. */
+  tierEndsAt: string;
+  /** When the refund option disappears. */
+  windowEndsAt: string;
+  /** Would have been full, but the 3-full-refund cap is used up. */
+  fullRefundLimitReached: boolean;
+}
+
+export interface RefundOptions {
+  /** False means: hide the refund button. */
+  canRefund: boolean;
+  orders: RefundableOrder[];
+  fullRefundsUsed: number;
+  fullRefundsRemaining: number;
+  policy: {
+    tiers: { withinHours: number; percent: number; label: string }[];
+    windowHours: number;
+    maxFullRefunds: number;
+    summary: string;
+  };
+}
+
+export interface RefundResult {
+  success: boolean;
+  orderId: string;
+  percent: number;
+  label: string;
+  refundedAmountPaise: number;
+  paidAmountPaise: number;
+  personas: string[];
+  accessRevoked: boolean;
+}
+
+/** GET /api/payment-refund */
+export function fetchRefundOptions(): Promise<RefundOptions> {
+  return apiFetch('/api/payment-refund').then((res) => parseOrThrow<RefundOptions>(res));
+}
+
+/** POST /api/payment-refund */
+export function requestRefund(orderId: string): Promise<RefundResult> {
+  return apiFetch('/api/payment-refund', {
+    method: 'POST',
+    body: JSON.stringify({ orderId }),
+  }).then((res) => parseOrThrow<RefundResult>(res));
+}
+
 /** POST /api/payment-cancel */
 export function cancelSubscription(): Promise<{ ok: boolean; message: string }> {
   return apiFetch('/api/payment-cancel', { method: 'POST', body: JSON.stringify({}) }).then((res) =>

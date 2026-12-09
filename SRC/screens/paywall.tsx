@@ -27,7 +27,7 @@ import {
   verifyPayment,
 } from "../services/safeSpaceApi";
 import type { PlanInfo } from "../hooks/usePlan";
-import { TRIAL_DAYS, VALID_PERSONALITIES } from "../constants";
+import { FREE_PERSONALITIES, TRIAL_DAYS, VALID_PERSONALITIES } from "../constants";
 import DeveloperBadge from "../components/DeveloperBadge";
 import { colors } from "../theme";
 
@@ -173,7 +173,8 @@ export default function PaywallScreen() {
   const personaOrder = useMemo(() => {
     const ids = catalog?.personalities.map((p) => p.id) ?? [];
     const known = VALID_PERSONALITIES as readonly string[];
-    return ids.filter((id) => known.includes(id));
+    // Brother and Sister stay free after the trial, so there is nothing to buy.
+    return ids.filter((id) => known.includes(id) && !FREE_PERSONALITIES.includes(id));
   }, [catalog]);
 
   const selectablePersonas = personaOrder.filter((id) => !ownedPersonas.includes(id));
@@ -390,7 +391,7 @@ export default function PaywallScreen() {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.heroTitle}>Choose who you talk to</Text>
-        <Text style={styles.heroSub}>Pick one, a few, or all eight personalities.</Text>
+        <Text style={styles.heroSub}>Pick one, a few, or all of them. Brother and Sister are always free.</Text>
 
         <View style={styles.currentPlanBadge}>
           <Text style={styles.currentPlanText}>
@@ -435,7 +436,7 @@ export default function PaywallScreen() {
           <View style={styles.allOwnedCard}>
             <Text style={styles.allOwnedTitle}>You have every personality</Text>
             <Text style={styles.allOwnedSub}>
-              All eight personalities are unlocked on your {PLAN_LABEL[runningPlan!]} plan.
+              Every personality is unlocked on your {PLAN_LABEL[runningPlan!]} plan.
             </Text>
           </View>
         ) : (

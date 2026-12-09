@@ -28,6 +28,10 @@ const DEFAULT_TIMEOUT_MS = 30_000;
  */
 const APP_CHECK_TIMEOUT_MS = 3_000;
 
+// After a failed or timed-out token fetch, skip App Check for this long.
+const APP_CHECK_COOLDOWN_MS = 2 * 60 * 1000;
+let appCheckSkipUntil = 0;
+
 let appCheckActivated = false;
 // Memoized activation, so a hanging or failing activate() is attempted once
 // instead of being re-started by every request.
@@ -61,6 +65,11 @@ async function fetchAppCheckToken(): Promise<string | null> {
  * simply omits the header.
  */
 async function getAppCheckToken(): Promise<string | null> {
+  // A provider that just failed or hung is not asked again straight away.
+  // Without this every request waited the full APP_CHECK_TIMEOUT_MS for a
+  // token that was never coming, which adds seconds to each call (the plan
+  // read at app start included).
+  if (Date.now() < appCheckSkipUntil) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), APP_CHECK_TIMEOUT_MS);
@@ -68,11 +77,13 @@ async function getAppCheckToken(): Promise<string | null> {
   try {
     const token = await Promise.race([fetchAppCheckToken(), timeout]);
     if (!token) {
+      appCheckSkipUntil = Date.now() + APP_CHECK_COOLDOWN_MS;
       // TEMPORARY diagnostic — remove once App Check is confirmed healthy.
       console.warn('[AppCheck] token unavailable, continuing without it');
     }
     return token;
   } catch {
+    appCheckSkipUntil = Date.now() + APP_CHECK_COOLDOWN_MS;
     // TEMPORARY diagnostic — remove once App Check is confirmed healthy.
     console.warn('[AppCheck] token unavailable, continuing without it');
     return null;
@@ -372,4 +383,3 @@ export async function checkHealth(): Promise<{
     return { ok: false, degraded: true };
   }
 }
-

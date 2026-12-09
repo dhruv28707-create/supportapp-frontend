@@ -7,6 +7,7 @@ import {
   ScrollView,
   Modal,
   Alert,
+  ActivityIndicator,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -14,6 +15,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { useToken } from "../context/TokenContext";
 import {
+  FALLBACK_PERSONALITY,
   TIER_UNLOCKS,
   getRequiredPlan,
   isStrangerPersonality,
@@ -136,34 +138,55 @@ const religions = [
 
 export default function LobbyScreen() {
   const navigation = useNavigation<LobbyNavProp>();
-  const { plan, isDeveloper, unlimited, accessiblePersonas, isTrial } = useToken();
-  const [selected, setSelected] = useState("Father");
+  const {
+    plan,
+    isDeveloper,
+    unlimited,
+    accessiblePersonas,
+    isTrial,
+    loading,
+    refreshFailed,
+    refreshPlan,
+  } = useToken();
+  const [selected, setSelected] = useState<string>(FALLBACK_PERSONALITY);
   const [showReligionModal, setShowReligionModal] = useState(false);
   const [selectedReligion, setSelectedReligion] = useState("spiritual");
 
-  // Which personalities are unlocked is decided by the SERVER: the free ones,
-  // every one during the 7-day trial, and whichever the user subscribed to.
-  // The server sends the final list as `accessiblePersonas`; the old
-  // plan-based table below is only a fallback for backends that predate it.
+  // Until the server has answered for the first time we do not know what is
+  // unlocked. Showing the free personalities as unlocked in that gap is what
+  // made every launch flash Father/Mother/Brother/Sister, so the cards wait
+  // (dimmed, not tappable) instead of guessing.
+  const isChecking = loading && accessiblePersonas === null;
+
+  // Which personalities are unlocked is decided by the SERVER: the free ones
+  // (Brother and Sister), every one during the 7-day trial, and whichever the
+  // user subscribed to. The server sends the final list as
+  // `accessiblePersonas`; the old plan-based table below is only a fallback
+  // for backends that predate it, or when the plan could not be loaded.
   // Locks are never decided from purchase history or cached client flags.
   const tierList = (TIER_UNLOCKS as Record<string, readonly string[]>)[String(plan)];
   const unlockedPersonalities: readonly string[] =
     isDeveloper || unlimited
       ? VALID_PERSONALITIES
       : accessiblePersonas ?? tierList ?? TIER_UNLOCKS.free;
+  const unlockedKey = unlockedPersonalities.join("|");
 
   const lockedMessage = (personaId: string) =>
     accessiblePersonas
       ? `${personaId} isn't part of your plan yet. Subscribe to it to unlock!`
       : `${personaId} needs the ${getRequiredPlan(personaId) === 'ultimate' ? 'Ultimate' : 'Pro'} plan. Upgrade to unlock!`;
 
+  // Keep the highlighted card on something the user can actually open.
   useEffect(() => {
+    if (isChecking) return;
     if (!unlockedPersonalities.includes(selected)) {
-      setSelected("Father");
+      setSelected(unlockedPersonalities[0] ?? FALLBACK_PERSONALITY);
     }
-  }, [unlockedPersonalities, selected]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isChecking, unlockedKey, selected]);
 
   const handlePersonalitySelect = (id: string) => {
+    if (isChecking) return;
     if (!unlockedPersonalities.includes(id)) {
       Alert.alert(
         "Locked 🔒",
@@ -187,6 +210,7 @@ export default function LobbyScreen() {
   };
 
   const handleChat = () => {
+    if (isChecking) return;
     if (!unlockedPersonalities.includes(selected)) {
       Alert.alert(
         "Locked 🔒",
@@ -246,6 +270,22 @@ export default function LobbyScreen() {
         <Text style={styles.sectionTitle}>Choose Your Companion</Text>
         <Text style={styles.sectionSub}>Who do you want to talk to today?</Text>
 
+        {isChecking && (
+          <View style={styles.checkingRow}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={styles.checkingText}>Getting your companions ready…</Text>
+          </View>
+        )}
+        {!isChecking && refreshFailed && accessiblePersonas === null && (
+          <TouchableOpacity
+            style={styles.checkingRow}
+            onPress={() => refreshPlan().catch(() => {})}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.checkingText}>Couldn't load your plan. Tap to retry.</Text>
+          </TouchableOpacity>
+        )}
+
         <ScrollView
           contentContainerStyle={styles.grid}
           showsVerticalScrollIndicator={false}
@@ -253,7 +293,7 @@ export default function LobbyScreen() {
 
           {personalities.map((p) => {
             const isSelected = selected === p.id;
-            const isLocked = !unlockedPersonalities.includes(p.id);
+            const isLocked = !isChecking && !unlockedPersonalities.includes(p.id);
             const cardColors = getCardColors(p.id, isSelected);
 
             const cardStyle = { backgroundColor: cardColors.bg, borderColor: cardColors.border };
@@ -267,8 +307,10 @@ export default function LobbyScreen() {
                   cardStyle,
                   isSelected && styles.cardSelected,
                   isLocked && styles.cardLocked,
+                  isChecking && styles.cardChecking,
                 ]}
                 onPress={() => handlePersonalitySelect(p.id)}
+                disabled={isChecking}
                 activeOpacity={0.8}
               >
                 {isLocked && (
@@ -295,7 +337,12 @@ export default function LobbyScreen() {
       </View>
 
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.startButton} onPress={handleChat} activeOpacity={0.85}>
+        <TouchableOpacity
+          style={[styles.startButton, isChecking && styles.startButtonDisabled]}
+          onPress={handleChat}
+          disabled={isChecking}
+          activeOpacity={0.85}
+        >
           <Text style={styles.startButtonText}>
             Start Chat {selected === "Guide" ? `· ${getReligionLabel(selectedReligion)}` : selected === "Stranger" ? "· Anonymous" : ""}
           </Text>
@@ -369,6 +416,16 @@ export default function LobbyScreen() {
 }
 
 const styles = StyleSheet.create({
+  checkingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  checkingText: { fontSize: 13, color: colors.textMuted },
+  cardChecking: { opacity: 0.45 },
+  startButtonDisabled: { opacity: 0.5 },
   safe: { flex: 1, backgroundColor: colors.primary },
   header: {
     flexDirection: "row",
