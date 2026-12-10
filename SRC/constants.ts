@@ -103,17 +103,33 @@ export const FREE_PERSONALITIES: readonly string[] = [
   'Sister',
 ];
 
-export const VALID_RELIGIONS = [
-  'islamic',
-  'hindu',
-  'christian',
-  'buddhist',
-  'jewish',
-  'spiritual',
-  'secular',
-] as const;
+/**
+ * The Guide has two paths: spiritual and humanity. The per-religion overlays
+ * were removed (answering as a believer of a specific faith needs real depth
+ * in that tradition). Keep in sync with RELIGION_KEYS on the backend.
+ */
+export const VALID_RELIGIONS = ['spiritual', 'humanity'] as const;
 
 export type ReligionSubType = typeof VALID_RELIGIONS[number];
+
+/** Overlays stored by older app versions; they now open on a neutral path. */
+const LEGACY_GUIDE_PATHS: Record<string, ReligionSubType> = {
+  islamic: 'spiritual',
+  muslim: 'spiritual',
+  hindu: 'spiritual',
+  christian: 'spiritual',
+  buddhist: 'spiritual',
+  jewish: 'spiritual',
+  secular: 'humanity',
+};
+
+/** Maps any stored or incoming Guide path (current or legacy) to a current one. */
+export function normalizeGuidePath(value: unknown): ReligionSubType | undefined {
+  if (typeof value !== 'string') return undefined;
+  const lower = value.toLowerCase();
+  if ((VALID_RELIGIONS as readonly string[]).includes(lower)) return lower as ReligionSubType;
+  return LEGACY_GUIDE_PATHS[lower];
+}
 
 export const TIER_UNLOCKS: Record<PlanKey, string[]> = {
   free: ['Brother', 'Sister'],

@@ -105,13 +105,8 @@ const RELIGION_COLORS: Record<string, {
   activeBg: string;
   labelColor: string;
 }> = {
-  islamic:   { bg: "#E8F5E9", border: "#66BB6A", activeBg: "#C8E6C9", labelColor: "#003300" },
-  hindu:     { bg: "#FFF0F0", border: "#FF9999", activeBg: "#FFD6D6", labelColor: "#5C0000" },
-  christian: { bg: "#F3E5F5", border: "#CE93D8", activeBg: "#E1BEE7", labelColor: "#2A005C" },
-  buddhist:  { bg: "#EFEBE9", border: "#A1887F", activeBg: "#D7CCC8", labelColor: "#3E1E10" },
-  jewish:    { bg: "#E8F4FD", border: "#64B5F6", activeBg: "#BBDEFB", labelColor: "#003366" },
   spiritual: { bg: "#FFFDE7", border: "#C8B560", activeBg: "#FFF176", labelColor: "#5C5000" },
-  secular:   { bg: "#FAFAFA", border: "#BDBDBD", activeBg: "#F5F5F5", labelColor: "#333333" },
+  humanity:  { bg: "#FAFAFA", border: "#BDBDBD", activeBg: "#F5F5F5", labelColor: "#333333" },
   General:   { bg: "#F5F0FF", border: "#9575CD", activeBg: "#EDE0FF", labelColor: "#4A007A" },
 };
 
@@ -128,12 +123,7 @@ const personalities = [
 
 const religions = [
   { id: "spiritual", label: "Spiritual", emoji: "✨" },
-  { id: "secular",   label: "Secular",   emoji: "🌿" },
-  { id: "islamic",   label: "Islamic",   emoji: "☪️" },
-  { id: "hindu",     label: "Hindu",     emoji: "🕉️" },
-  { id: "christian", label: "Christian", emoji: "✝️" },
-  { id: "buddhist",  label: "Buddhist",  emoji: "☸️" },
-  { id: "jewish",    label: "Jewish",    emoji: "✡️" },
+  { id: "humanity",  label: "Humanity",  emoji: "🌿" },
 ];
 
 export default function LobbyScreen() {
@@ -361,9 +351,9 @@ export default function LobbyScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>Select Your Faith</Text>
+            <Text style={styles.modalTitle}>Choose Your Path</Text>
             <Text style={styles.modalSub}>
-              Your Guide will speak with wisdom from your tradition
+              Spiritual: inner peace, meaning and stillness. Humanity: compassion, connection and responsibility.
             </Text>
 
             <ScrollView style={styles.modalScroll}>

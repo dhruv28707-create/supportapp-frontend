@@ -15,7 +15,7 @@ import type { RootStackParamList } from "../navigation/AppNavigator";
 import firestore from "@react-native-firebase/firestore";
 import auth from "@react-native-firebase/auth";
 import { colors } from "../theme";
-import { isRetiredPersonality } from "../constants";
+import { isRetiredPersonality, normalizeGuidePath } from "../constants";
 
 type HistoryNavProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -31,8 +31,7 @@ type Conversation = {
 const personalityEmoji: Record<string, string> = {
   Father: "👨", Mother: "👩", Brother: "👦", Sister: "👧",
   Friend: "🤝", "Best Friend": "💯", Mentor: "🎓", Guide: "🙏",
-  Guide_islamic: "☪️", Guide_hindu: "🕉️", Guide_christian: "✝️",
-  Guide_buddhist: "☸️", Guide_jewish: "✡️", Guide_spiritual: "✨", Guide_secular: "🌿",
+  Guide_spiritual: "✨", Guide_humanity: "🌿",
   Boyfriend: "💙", Girlfriend: "🩷", Husband: "💍", Wife: "👰",
   Stranger: "🎭",
 };
@@ -40,8 +39,7 @@ const personalityEmoji: Record<string, string> = {
 const personalityColor: Record<string, string> = {
   Father: "#007FFF", Mother: "#B39DDB", Brother: "#32CD32", Sister: "#FF69B4",
   Friend: "#FF9F80", "Best Friend": "#FFAB8F", Mentor: "#C8B560", Guide: "#9575CD",
-  Guide_islamic: "#66BB6A", Guide_hindu: "#FF9999", Guide_christian: "#CE93D8",
-  Guide_buddhist: "#A1887F", Guide_jewish: "#64B5F6", Guide_spiritual: "#C8B560", Guide_secular: "#BDBDBD",
+  Guide_spiritual: "#C8B560", Guide_humanity: "#BDBDBD",
   Boyfriend: "#5B9BD5", Girlfriend: "#E91E8C", Husband: "#5C6BC0", Wife: "#E91E63",
   Stranger: "#78909C",
 };
@@ -55,12 +53,10 @@ const normalizeStoredPersonality = (value: unknown): string => {
   if (value === "BF") return "Boyfriend";
   if (value === "GF") return "Girlfriend";
   if (value.startsWith("Guide_")) {
-    const sub = value.split("_")[1] ?? "";
-    const lower = sub.toLowerCase();
-    const known = ["islamic", "hindu", "christian", "buddhist", "jewish", "spiritual", "secular"];
-    if ((known as string[]).includes(lower)) return `Guide_${lower}`;
-    if (lower === "muslim") return "Guide_islamic";
-    return "Guide";
+    // Chats saved with a removed faith overlay (Guide_islamic, Guide_secular...)
+    // are shown under the matching current path.
+    const path = normalizeGuidePath(value.split("_")[1] ?? "");
+    return path ? `Guide_${path}` : "Guide";
   }
   return value;
 };
@@ -69,8 +65,7 @@ const normalizeStoredPersonality = (value: unknown): string => {
 const ALL_FILTERS = [
   "All", "Father", "Mother", "Brother", "Sister", "Best Friend",
   "Mentor", "Guide",
-  "Guide_islamic", "Guide_hindu", "Guide_christian", "Guide_buddhist",
-  "Guide_jewish", "Guide_spiritual", "Guide_secular",
+  "Guide_spiritual", "Guide_humanity",
 ];
 
 const ListSeparator = () => <View style={styles.separator} />;
@@ -92,7 +87,7 @@ const withAlpha = (hex: string, alpha: string): string => {
   return hex;
 };
 
-/** Parse a stored personality like "Guide_islamic" into nav params. */
+/** Parse a stored personality like "Guide_spiritual" into nav params. */
 const toChatParams = (personality: string, conversationId: string) => {
   const clean = normalizeStoredPersonality(personality);
   if (clean.startsWith("Guide_")) {

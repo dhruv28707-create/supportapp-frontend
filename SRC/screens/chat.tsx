@@ -18,7 +18,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import firestore from "@react-native-firebase/firestore";
 import auth from "@react-native-firebase/auth";
 import { useToken } from "../context/TokenContext";
-import { CRISIS_HELPLINES, FALLBACK_PERSONALITY, getRetiredPersonalityLabel, isStrangerPersonality, VALID_PERSONALITIES, VALID_RELIGIONS } from "../constants";
+import { CRISIS_HELPLINES, FALLBACK_PERSONALITY, getRetiredPersonalityLabel, isStrangerPersonality, normalizeGuidePath, VALID_PERSONALITIES } from "../constants";
 import { sendChatMessage } from "../api/client";
 import { useCountdown, formatCountdown, useOnlineStatus } from "../hooks/useCountdown";
 import { colors } from "../theme";
@@ -121,66 +121,6 @@ const PERSONALITY_THEME: Record<string, {
     sendBtn: "#7B1FA2",
     typingColor: "#4A007A",
   },
-  Guide_islamic: {
-    headerBg: "#66BB6A",
-    headerText: "#003300",
-    headerSub: "#E8F5E9",
-    safeBg: "#66BB6A",
-    aiBubbleBg: "#E8F5E9",
-    aiBubbleText: "#003300",
-    avatarBg: "#A5D6A7",
-    inputBorder: "#66BB6A",
-    sendBtn: "#2E7D32",
-    typingColor: "#388E3C",
-  },
-  Guide_hindu: {
-    headerBg: "#FF9999",
-    headerText: "#5C0000",
-    headerSub: "#FFF0F0",
-    safeBg: "#FF9999",
-    aiBubbleBg: "#FFF0F0",
-    aiBubbleText: "#5C0000",
-    avatarBg: "#FFCCCC",
-    inputBorder: "#FF9999",
-    sendBtn: "#CC4444",
-    typingColor: "#993333",
-  },
-  Guide_christian: {
-    headerBg: "#CE93D8",
-    headerText: "#2A005C",
-    headerSub: "#F3E5F5",
-    safeBg: "#CE93D8",
-    aiBubbleBg: "#F3E5F5",
-    aiBubbleText: "#2A005C",
-    avatarBg: "#E1BEE7",
-    inputBorder: "#CE93D8",
-    sendBtn: "#7B1FA2",
-    typingColor: "#6A1B9A",
-  },
-  Guide_buddhist: {
-    headerBg: "#A1887F",
-    headerText: "#FFFFFF",
-    headerSub: "#EFEBE9",
-    safeBg: "#A1887F",
-    aiBubbleBg: "#EFEBE9",
-    aiBubbleText: "#3E1E10",
-    avatarBg: "#D7CCC8",
-    inputBorder: "#A1887F",
-    sendBtn: "#6D4C41",
-    typingColor: "#5D4037",
-  },
-  Guide_jewish: {
-    headerBg: "#64B5F6",
-    headerText: "#003366",
-    headerSub: "#E8F4FD",
-    safeBg: "#64B5F6",
-    aiBubbleBg: "#E8F4FD",
-    aiBubbleText: "#003366",
-    avatarBg: "#BBDEFB",
-    inputBorder: "#64B5F6",
-    sendBtn: "#1565C0",
-    typingColor: "#0D47A1",
-  },
   Guide_spiritual: {
     headerBg: "#FFFDE7",
     headerText: "#5C5000",
@@ -193,7 +133,7 @@ const PERSONALITY_THEME: Record<string, {
     sendBtn: "#A08F20",
     typingColor: "#7A6A10",
   },
-  Guide_secular: {
+  Guide_humanity: {
     headerBg: "#E0E0E0",
     headerText: "#333333",
     headerSub: "#F5F5F5",
@@ -244,13 +184,8 @@ const welcomeMessages: Record<string, string> = {
   "Best Friend": "Hey, I'm here. What's going on?",
   Mentor: "I'm here. Tell me what's on your mind — let's figure it out together.",
   Guide: "I am here to guide you. What is on your mind?",
-  Guide_islamic: "Assalamu Alaikum. What troubles you today?",
-  Guide_hindu: "Take a breath. What weighs upon your heart today?",
-  Guide_christian: "God's peace be with you. What's on your heart?",
-  Guide_buddhist: "Breathe. Be present. What brings you here today?",
-  Guide_jewish: "Shalom. What is on your mind today?",
   Guide_spiritual: "Welcome. Let us find peace and understanding together.",
-  Guide_secular: "Welcome. I'm here to listen and help you process your thoughts.",
+  Guide_humanity: "Welcome. I'm here to listen, and to think it through with you.",
   Stranger: "Hey — I'm just a stranger passing by. What's on your mind? Nothing you say here is kept.",
 };
 
@@ -262,13 +197,8 @@ const personalityEmoji: Record<string, string> = {
   "Best Friend": "💯",
   Mentor: "🎓",
   Guide: "🙏",
-  Guide_islamic: "☪️",
-  Guide_hindu: "🕉️",
-  Guide_christian: "✝️",
-  Guide_buddhist: "☸️",
-  Guide_jewish: "✡️",
   Guide_spiritual: "✨",
-  Guide_secular: "🌿",
+  Guide_humanity: "🌿",
   Stranger: "🎭",
 };
 
@@ -314,12 +244,9 @@ const normalizePersonality = (value: unknown): string => {
   return FALLBACK_PERSONALITY;
 };
 
-const normalizeReligion = (value: unknown): string | undefined => {
-  if (typeof value === "string" && (VALID_RELIGIONS as readonly string[]).includes(value)) {
-    return value;
-  }
-  return undefined;
-};
+// Current paths pass through; faith overlays saved by older versions open on
+// a neutral path (islamic/hindu/... -> spiritual, secular -> humanity).
+const normalizeReligion = (value: unknown): string | undefined => normalizeGuidePath(value);
 
 const normalizeNewlines = (text: string): string =>
   text.replace(/\\r\\n|\\n/g, "\n").replace(/\r\n/g, "\n");
