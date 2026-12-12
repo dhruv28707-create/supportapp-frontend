@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import auth from '@react-native-firebase/auth';
 import { apiFetch } from '../api/client';
+import { isAuthGateHeld, subscribeAuthGate } from '../utils/authGate';
 
 /** Server uiHints (§E): where the backend allows ambient quota display. */
 export interface QuotaUiHints {
@@ -162,6 +163,9 @@ export function usePlan() {
   }
 
   async function doRefresh(): Promise<PlanInfo> {
+    // Login is still verifying this account: make no backend calls (a plan
+    // fetch would auto-grant a trial to an account that may be rejected).
+    if (isAuthGateHeld()) return planRef.current;
     const user = auth().currentUser;
     if (!user) {
       setPlanInfo(DEFAULT_PLAN);
@@ -284,7 +288,14 @@ export function usePlan() {
     const unsubscribe = auth().onAuthStateChanged(() => {
       refreshPlan();
     });
-    return unsubscribe;
+    // Gate released after a verified login: load the plan now.
+    const unsubscribeGate = subscribeAuthGate(() => {
+      if (!isAuthGateHeld() && auth().currentUser) refreshPlan();
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeGate();
+    };
   }, [refreshPlan]);
 
   // Cancel any pending retry when the component using this hook unmounts.

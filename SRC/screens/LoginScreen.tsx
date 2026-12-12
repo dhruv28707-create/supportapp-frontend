@@ -15,6 +15,7 @@ import auth from "@react-native-firebase/auth";
 import firestore from "@react-native-firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GoogleSignin, statusCodes } from "@react-native-google-signin/google-signin";
+import { holdAuthGate, releaseAuthGate, clearGoogleSession } from "../utils/authGate";
 import { useNavigation } from "@react-navigation/native";
 import { colors, radius, spacing, shadow, typography } from "../theme";
 import { normalizeEmail, isValidEmail, extractGoogleIdToken, friendlyAuthError } from "../utils/auth";
@@ -54,6 +55,7 @@ export default function LoginScreen() {
     // Google again) — we never sign anyone in just to sign them straight back
     // out, which previously stranded them on the Policy screen post-signOut.
     // Device acceptance is remembered so returning users are never re-prompted.
+    let gateHeld = false;
     try {
       const alreadyAccepted = await AsyncStorage.getItem(TERMS_ACCEPTED_KEY);
       if (alreadyAccepted !== "1") {
@@ -83,6 +85,9 @@ export default function LoginScreen() {
         if (!accepted) return;
       }
       setLoading(true);
+      // Keep the app locked until we know this Google account really exists.
+      holdAuthGate();
+      gateHeld = true;
       await GoogleSignin.hasPlayServices();
       const userInfo = await GoogleSignin.signIn();
       const idToken = extractGoogleIdToken(userInfo);
@@ -93,6 +98,29 @@ export default function LoginScreen() {
       const googleCredential = auth.GoogleAuthProvider.credential(idToken);
       const userCredential = await auth().signInWithCredential(googleCredential);
       const uid = userCredential.user.uid;
+
+      // Login must never create an account. If Firebase just created this Auth
+      // user, nothing existed for this Google account (e.g. it was deleted):
+      // remove the empty record and send the person to Create Account.
+      if (userCredential.additionalUserInfo?.isNewUser) {
+        try {
+          await userCredential.user.delete();
+        } catch {
+          try {
+            await auth().signOut();
+          } catch {}
+        }
+        await clearGoogleSession();
+        Alert.alert(
+          "No account found",
+          "There is no SafeSpace account for this Google account. Please create an account first.",
+          [
+            { text: "Create Account", onPress: () => nav.navigate("Register") },
+            { text: "OK", style: "cancel" },
+          ]
+        );
+        return;
+      }
 
       const userDoc = await firestore().collection("users").doc(uid).get();
       if (!userDoc.exists()) {
@@ -116,6 +144,7 @@ export default function LoginScreen() {
         Alert.alert("Google Sign-In Failed", friendlyAuthError(error, "Could not sign in with Google. Please try again."));
       }
     } finally {
+      if (gateHeld) releaseAuthGate();
       setLoading(false);
     }
   };

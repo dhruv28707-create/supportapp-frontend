@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import auth, { FirebaseAuthTypes } from "@react-native-firebase/auth";
 import { colors } from "../theme";
+import { isAuthGateHeld, subscribeAuthGate } from "../utils/authGate";
 
 import AuthScreen from "../screens/auth-screen";
 import LoginScreen from "../screens/LoginScreen";
@@ -43,6 +44,11 @@ const styles = StyleSheet.create({
 export default function AppNavigator() {
   const [user, setUser] = useState<FirebaseAuthTypes.User | null>(null);
   const [loading, setLoading] = useState(true);
+  // While LoginScreen is still verifying a Google account, stay on the guest
+  // stack even though Firebase already has a session.
+  const [gateHeld, setGateHeld] = useState(isAuthGateHeld());
+
+  useEffect(() => subscribeAuthGate(() => setGateHeld(isAuthGateHeld())), []);
 
   useEffect(() => {
     const unsubscribe = auth().onAuthStateChanged((currentUser) => {
@@ -61,13 +67,15 @@ export default function AppNavigator() {
     );
   }
 
+  const effectiveUser = gateHeld ? null : user;
+
   return (
     // Key forces a full nav-state reset on sign-in/out. Without this, routes
     // that exist in both stacks (Policy) are preserved across the auth flip,
     // so logging out from Settings could leave you stranded on Policy
     // instead of landing on Auth/Login.
-    <Stack.Navigator key={user ? 'authed' : 'guest'} screenOptions={{ headerShown: false }}>
-      {user ? (
+    <Stack.Navigator key={effectiveUser ? 'authed' : 'guest'} screenOptions={{ headerShown: false }}>
+      {effectiveUser ? (
         <>
           <Stack.Screen name="Lobby" component={Lobby} />
           <Stack.Screen name="chat" component={Chat} />
