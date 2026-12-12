@@ -541,7 +541,7 @@ export default function ChatScreen() {
     return crisisPhrases.some((phrase) => lower.includes(phrase));
   };
 
-  const showCrisisSupport = () => {
+  const showCrisisSupport = (onContinue: () => void) => {
     const userName = userProfile?.firstName ?? "friend";
     const emergencyContact = userProfile?.emergencyContact;
 
@@ -568,7 +568,7 @@ export default function ChatScreen() {
       });
     }
 
-    buttons.push({ text: "Continue Talking", style: "cancel" });
+    buttons.push({ text: "Continue Talking", onPress: onContinue });
 
     Alert.alert(
       "You're Not Alone",
@@ -577,7 +577,10 @@ export default function ChatScreen() {
     );
   };
 
-  const executeSend = async (messageText: string, opts?: { retry?: boolean; skipReligion?: boolean }) => {
+  const executeSend = async (
+    messageText: string,
+    opts?: { retry?: boolean; skipReligion?: boolean; skipCrisisCheck?: boolean }
+  ) => {
     if (!messageText.trim()) return;
     // Retired-persona chats are read-only: never send a removed persona to the API.
     if (isRetiredChat) return;
@@ -596,9 +599,12 @@ export default function ChatScreen() {
       return;
     }
 
-    // Check if this is a crisis message and show crisis support if needed.
-    if (isCrisisMessage(messageText)) {
-      showCrisisSupport();
+    // Check if this is a crisis message and show crisis support. The alert is
+    // advisory (not a block): "Continue Talking" sends the message as usual.
+    if (isCrisisMessage(messageText) && !opts?.skipCrisisCheck) {
+      showCrisisSupport(() => {
+        executeSend(messageText, { ...opts, skipCrisisCheck: true });
+      });
       return;
     }
 
