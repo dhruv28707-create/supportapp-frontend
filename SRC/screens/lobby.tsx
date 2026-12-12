@@ -130,7 +130,6 @@ export default function LobbyScreen() {
   const navigation = useNavigation<LobbyNavProp>();
   const {
     plan,
-    isDeveloper,
     unlimited,
     accessiblePersonas,
     isTrial,
@@ -156,7 +155,7 @@ export default function LobbyScreen() {
   // Locks are never decided from purchase history or cached client flags.
   const tierList = (TIER_UNLOCKS as Record<string, readonly string[]>)[String(plan)];
   const unlockedPersonalities: readonly string[] =
-    isDeveloper || unlimited
+    unlimited
       ? VALID_PERSONALITIES
       : accessiblePersonas ?? tierList ?? TIER_UNLOCKS.free;
   const unlockedKey = unlockedPersonalities.join("|");

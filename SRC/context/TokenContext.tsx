@@ -6,7 +6,6 @@ interface TokenContextType extends PlanInfo {
   /** Last usage/plan read failed transiently; the state shown is last-known. */
   refreshFailed: boolean;
   refreshPlan: () => Promise<PlanInfo>;
-  refreshDeveloperAccess: () => Promise<PlanInfo>;
 }
 
 const TokenContext = createContext<TokenContextType>({
@@ -14,7 +13,6 @@ const TokenContext = createContext<TokenContextType>({
   loading: true,
   refreshFailed: false,
   refreshPlan: async () => DEFAULT_PLAN,
-  refreshDeveloperAccess: async () => DEFAULT_PLAN,
 });
 
 export const TokenProvider = ({ children }: { children: React.ReactNode }) => {
@@ -25,14 +23,13 @@ export const TokenProvider = ({ children }: { children: React.ReactNode }) => {
     loading,
     refreshFailed,
     refreshPlan,
-    refreshDeveloperAccess,
     ...planInfo
   } = usePlan();
 
   const value = useMemo<TokenContextType>(
-    () => ({ ...planInfo, loading, refreshFailed, refreshPlan, refreshDeveloperAccess }),
+    () => ({ ...planInfo, loading, refreshFailed, refreshPlan }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(planInfo), loading, refreshFailed, refreshPlan, refreshDeveloperAccess]
+    [JSON.stringify(planInfo), loading, refreshFailed, refreshPlan]
   );
 
   return (

@@ -16,7 +16,6 @@ import firestore from "@react-native-firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import { useToken } from "../context/TokenContext";
-import DeveloperBadge from "../components/DeveloperBadge";
 import { PLAN_COLORS, PLANS, PlanKey, APP_VERSION } from "../constants";
 import { useCountdown, formatRefreshIn } from "../hooks/useCountdown";
 import { ApiError } from "../api/client";
@@ -32,9 +31,9 @@ type SettingsNavProp = NativeStackNavigationProp<RootStackParamList>;
 export default function SettingsScreen() {
   const navigation = useNavigation<SettingsNavProp>();
   const route = useRoute<any>();
-  const { plan, messagesRemaining, nextRefreshAt, expiresAt, isTrial, trialEndsAt, refreshPlan, showRefillTimer, messagesUsed, messagesTotal, quotaPercent, isDeveloper, unlimited, uiHints } = useToken();
-  // Developer or server-unlimited accounts never see quota UI (§E).
-  const quotaExempt = isDeveloper || unlimited;
+  const { plan, messagesRemaining, nextRefreshAt, expiresAt, isTrial, trialEndsAt, refreshPlan, showRefillTimer, messagesUsed, messagesTotal, quotaPercent, unlimited, uiHints } = useToken();
+  // Server-unlimited accounts never see quota UI (§E).
+  const quotaExempt = unlimited;
   const [userProfile, setUserProfile] = useState<any>(null);
   const [deleting, setDeleting] = useState(false);
   // Synchronous guard: `deleting` state updates asynchronously, so a fast
@@ -181,19 +180,6 @@ export default function SettingsScreen() {
                       //    Firestore docs client-side (rules deny it).
                       let result = await requestAccountDeletion();
 
-                      // Developer accounts cannot be deleted from the app; the
-                      // server must revoke developer status first.
-                      if (
-                        result.status === 403 &&
-                        result.body?.code === 'developer_account'
-                      ) {
-                        Alert.alert(
-                          'Developer account',
-                          'Developer status must be revoked server-side before this account can be deleted. Please contact the backend administrator.',
-                        );
-                        return;
-                      }
-
                       // 4a. Active subscription → force-cancel, then retry once.
                       if (result.status === 409 && result.body?.code === 'active_subscription') {
                         try {
@@ -309,7 +295,7 @@ export default function SettingsScreen() {
   const planInfo = PLANS[planKey];
   // Free users choose personalities; paid (non-trial) users can add more.
   const isFreePlan: boolean = planKey === 'free';
-  const canManagePersonas = !isDeveloper && (isFreePlan || !isTrial);
+  const canManagePersonas = isFreePlan || !isTrial;
   const fullName = userProfile
     ? `${userProfile.firstName ?? ""} ${userProfile.lastName ?? ""}`.trim()
     : "Loading...";
@@ -337,11 +323,6 @@ export default function SettingsScreen() {
           <View style={styles.profileInfoWrap}>
             <Text style={styles.profileName}>{fullName}</Text>
             <Text style={styles.profileEmail}>{email}</Text>
-            {isDeveloper && (
-              <View style={styles.profileBadgeWrap}>
-                <DeveloperBadge compact />
-              </View>
-            )}
           </View>
         </View>
         )}
@@ -362,11 +343,10 @@ export default function SettingsScreen() {
                 <Text style={[styles.planName, { color: planStyle.text }]}>
                   {planInfo.name} Plan
                 </Text>
-                {isDeveloper && <DeveloperBadge compact />}
               </View>
               <Text style={styles.planSub}>
                 {quotaExempt
-                  ? "Unlimited (Developer)"
+                  ? "Unlimited access"
                   : !showQuotaMeter
                     ? "Manage your plan and usage"
                     : showRefillTimer && nextRefreshAt
@@ -385,12 +365,12 @@ export default function SettingsScreen() {
                   />
                 </View>
               )}
-              {!isDeveloper && expiresAt && planKey !== 'free' && !isTrial && (
+              {expiresAt && planKey !== 'free' && !isTrial && (
                 <Text style={styles.planExpires}>
                   Renews on {new Date(expiresAt).toLocaleDateString()}
                 </Text>
               )}
-              {!isDeveloper && isTrial && trialEndsAt && (
+              {isTrial && trialEndsAt && (
                 <Text style={styles.planExpires}>
                   Premium trial ends on {new Date(trialEndsAt).toLocaleDateString()}
                 </Text>
@@ -410,24 +390,6 @@ export default function SettingsScreen() {
             )}
           </View>
         </View>
-          </>
-        )}
-
-        {isDeveloper && (
-          <>
-            <View style={styles.sectionLabel}>
-              <Text style={styles.sectionLabelText}>DEVELOPER</Text>
-            </View>
-            <View style={styles.menuCard}>
-              <TouchableOpacity
-                style={styles.menuRow}
-                onPress={() => navigation.navigate("Developer")}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.menuLabel}>Developer dashboard</Text>
-                <Text style={styles.menuArrow}>›</Text>
-              </TouchableOpacity>
-            </View>
           </>
         )}
 

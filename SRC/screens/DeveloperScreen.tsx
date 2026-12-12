@@ -180,7 +180,7 @@ function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void 
 
 export default function DeveloperScreen() {
   const navigation = useNavigation<DeveloperNavProp>();
-  const { isDeveloper, refreshDeveloperAccess } = useToken();
+  const { isDeveloper, refreshPlan } = useToken();
 
   const [tab, setTab] = useState<TabKey>('overview');
   const [accessChecked, setAccessChecked] = useState(false);
@@ -238,14 +238,14 @@ export default function DeveloperScreen() {
     if (developerOnlyHandled.current) return;
     developerOnlyHandled.current = true;
     setAccessDenied(true);
-    const fresh = await refreshDeveloperAccess().catch(() => null);
+    const fresh = await refreshPlan().catch(() => null);
     if (!fresh?.isDeveloper) {
       navigation.goBack();
     } else {
       setAccessDenied(false);
       developerOnlyHandled.current = false;
     }
-  }, [navigation, refreshDeveloperAccess]);
+  }, [navigation, refreshPlan]);
 
   const describeError = useCallback(
     (e: any): string => {
@@ -274,7 +274,7 @@ export default function DeveloperScreen() {
     }
     accessAttempted.current = true;
     let mounted = true;
-    refreshDeveloperAccess()
+    refreshPlan()
       .catch(() => {})
       .finally(() => {
         if (mounted) setAccessChecked(true);
@@ -282,7 +282,7 @@ export default function DeveloperScreen() {
     return () => {
       mounted = false;
     };
-  }, [isDeveloper, refreshDeveloperAccess]);
+  }, [isDeveloper, refreshPlan]);
 
   const loadOverview = useCallback(async () => {
     setOverviewLoading(true);

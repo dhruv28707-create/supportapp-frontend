@@ -351,9 +351,9 @@ export default function ChatScreen() {
   const themeKey = personality === "Guide" && religionSubType ? `Guide_${religionSubType}` : personality;
   const theme = PERSONALITY_THEME[themeKey] ?? DEFAULT_THEME;
 
-  const { refreshPlan, isDeveloper, isLimitReached, nextRefreshAt, unlimited } = useToken();
-  // Developer or server-unlimited accounts never see quota/refill UI (§E).
-  const quotaExempt = isDeveloper || unlimited;
+  const { refreshPlan, isLimitReached, nextRefreshAt, unlimited } = useToken();
+  // Server-unlimited accounts never see quota/refill UI (§E).
+  const quotaExempt = unlimited;
 
   const [input, setInput] = useState("");
   // Inline composer validation (400/length) — never a 503-style banner.
@@ -823,18 +823,10 @@ export default function ChatScreen() {
         if (response.status === 403) {
           const errData: any = await parsedError();
           if (errData.code === 'persona_locked') {
-            // Developers always have every persona — never show an upgrade prompt.
+            // Personas the server refuses are never right for a subscription prompt.
             Alert.alert(
-              isDeveloper ? 'Persona unavailable' : 'Personality locked',
-              errData.error || (isDeveloper
-                ? 'This persona is currently unavailable.'
-                : "This personality isn't part of your plan. Subscribe to it to unlock it."),
-              isDeveloper
-                ? undefined
-                : [{ text: 'Not now', style: 'cancel' }, {
-                    text: 'Subscribe ✨',
-                    onPress: () => navigation.navigate("Paywall"),
-                  }],
+              'Persona unavailable',
+              errData.error || 'This persona is currently unavailable.',
             );
             // Our cached plan was out of date (e.g. the trial just ended):
             // re-read it so the lobby locks match the server.

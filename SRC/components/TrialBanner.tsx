@@ -25,11 +25,11 @@ export function trialDaysLeft(trialEndsAt: number | string | null): number {
  */
 export default function TrialBanner({ compact = false }: { compact?: boolean }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { plan, isTrial, trialEndsAt, trialDaysRemaining, trialUsed, isDeveloper, loading } = useToken();
+  const { plan, isTrial, trialEndsAt, trialDaysRemaining, trialUsed, loading } = useToken();
 
   // Developer accounts already have everything; nothing to show while the
   // first plan read is still in flight.
-  if (isDeveloper || loading) return null;
+  if (loading) return null;
 
   if (isTrial) {
     // The server's day count is authoritative; fall back to the end date.

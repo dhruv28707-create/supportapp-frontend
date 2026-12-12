@@ -245,23 +245,6 @@ export async function fetchQuote(
   return parseOrThrow<PriceQuote>(res);
 }
 
-/**
- * POST /api/trial/start — DEPRECATED. The 7-day trial now starts by itself
- * when the account is created; the app no longer calls this.
- */
-export async function startUltimateTrial(): Promise<{
-  success: true;
-  isTrial: true;
-  plan: 'ultimate';
-  trialDays: number;
-  startedAt: string;
-  trialEndsAt: string;
-  expiresAt: string;
-}> {
-  const res = await apiFetch('/api/trial/start', { method: 'POST', body: JSON.stringify({}) });
-  return parseOrThrow(res);
-}
-
 /** POST /api/payment-order */
 export function createPaymentOrder(tier: string): Promise<{
   orderId: string;
@@ -429,27 +412,4 @@ export async function requestAccountDeletion(
     }
     throw e;
   }
-}
-
-/** Order -> Razorpay checkout -> verify. Returns the fresh plan. */
-export async function buyPlan(
-  tier: string,
-  meta?: { name?: string; description?: string; email?: string; contact?: string; username?: string },
-): Promise<PlanInfo> {
-  const order = await createPaymentOrder(tier);
-  const orderKey = order.keyId;
-  if (!orderKey || !order.orderId) {
-    throw new Error('Payment order is missing keyId/orderId. Please try again.');
-  }
-  const result = (await RazorpayCheckout.open({
-    key: orderKey,
-    order_id: order.orderId,
-    amount: order.amount,
-    currency: order.currency || 'INR',
-    name: meta?.name ?? 'SafeSpace',
-    description: meta?.description ?? 'Subscription',
-    prefill: { email: meta?.email || '', contact: meta?.contact || '', name: meta?.username || '' },
-  })) as unknown as RazorpayCheckoutResult;
-  await verifyPayment(result);
-  return fetchPlan();
 }

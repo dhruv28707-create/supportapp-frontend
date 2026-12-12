@@ -12,7 +12,6 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { useToken } from "../context/TokenContext";
-import DeveloperBadge from "../components/DeveloperBadge";
 import RefundCard from "../components/RefundCard";
 import { PLAN_COLORS, PLANS, PlanKey } from "../constants";
 import { useCountdown, formatCountdown, formatRefreshIn } from "../hooks/useCountdown";
@@ -38,13 +37,12 @@ export default function UsageScreen() {
     trialDaysRemaining,
     refillThresholdMessages,
     subscribedPersonas,
-    isDeveloper,
     unlimited,
     refreshFailed,
     refreshPlan,
   } = useToken();
-  // Developer or server-unlimited accounts never see quota UI (§E).
-  const quotaExempt = isDeveloper || unlimited;
+  // Server-unlimited accounts never see quota UI (§E).
+  const quotaExempt = unlimited;
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(
@@ -98,16 +96,15 @@ export default function UsageScreen() {
             <Text style={[styles.planName, { color: planStyle.text }]}>
               {planInfo.name} Plan
             </Text>
-            {isDeveloper && <DeveloperBadge compact />}
           </View>
 
           {quotaExempt ? (
             <>
               <Text style={[styles.unlimitedText, { color: planStyle.text }]}>
-                Unlimited (Developer)
+                Unlimited access
               </Text>
               <Text style={styles.hintText}>
-                Server-granted unlimited access. No chat quota is consumed.
+                This account has unlimited chat quota. No messages are consumed.
               </Text>
             </>
           ) : (
@@ -170,7 +167,7 @@ export default function UsageScreen() {
           </Text>
         )}
 
-        {!isDeveloper && planKey === 'free' && (
+        {planKey === 'free' && (
           <TouchableOpacity
             style={styles.upgradeBtn}
             onPress={() => navigation.navigate("Paywall")}

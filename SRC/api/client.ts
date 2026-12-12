@@ -78,14 +78,10 @@ async function getAppCheckToken(): Promise<string | null> {
     const token = await Promise.race([fetchAppCheckToken(), timeout]);
     if (!token) {
       appCheckSkipUntil = Date.now() + APP_CHECK_COOLDOWN_MS;
-      // TEMPORARY diagnostic — remove once App Check is confirmed healthy.
-      console.warn('[AppCheck] token unavailable, continuing without it');
     }
     return token;
   } catch {
     appCheckSkipUntil = Date.now() + APP_CHECK_COOLDOWN_MS;
-    // TEMPORARY diagnostic — remove once App Check is confirmed healthy.
-    console.warn('[AppCheck] token unavailable, continuing without it');
     return null;
   } finally {
     if (timer) clearTimeout(timer);
@@ -354,32 +350,4 @@ function postStream(
       finish(() => reject(e as Error));
     }
   });
-}
-
-export async function checkHealth(): Promise<{
-  ok: boolean;
-  status?: string;
-  firebase?: 'connected' | 'disconnected';
-  degraded?: boolean;
-}> {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/health`, {
-        signal: controller.signal,
-      });
-      const data = await res.json().catch(() => ({}));
-      const firebase = data.firebase === 'connected' || data.firebase === 'disconnected' ? data.firebase : undefined;
-      if (res.ok) {
-        return { ok: true, status: data.status || 'ok', firebase, degraded: firebase === 'disconnected' };
-      }
-      return { ok: false, status: data.status, firebase, degraded: true };
-    } finally {
-      clearTimeout(timeout);
-    }
-  } catch {
-    return { ok: false, degraded: true };
-  }
 }

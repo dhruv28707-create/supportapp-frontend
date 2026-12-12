@@ -267,23 +267,6 @@ export function usePlan() {
     }
   }
 
-  /**
-   * Developer access is granted server-side. When the backend tells us we are
-   * (or are no longer) a developer, force one ID-token refresh so the new
-   * claims are visible, then re-read plan/usage. Intentionally not retried.
-   */
-  const refreshDeveloperAccess = useCallback(async (): Promise<PlanInfo> => {
-    const user = auth().currentUser;
-    if (user) {
-      try {
-        await user.getIdToken(true);
-      } catch (e) {
-        console.warn('[usePlan] developer token refresh error:', String(e));
-      }
-    }
-    return refreshPlan();
-  }, [refreshPlan]);
-
   useEffect(() => {
     const unsubscribe = auth().onAuthStateChanged(() => {
       refreshPlan();
@@ -339,5 +322,5 @@ export function usePlan() {
     };
   }, [refreshPlan]);
 
-  return { ...planInfo, loading, refreshFailed, refreshPlan, refreshDeveloperAccess };
+  return { ...planInfo, loading, refreshFailed, refreshPlan };
 }

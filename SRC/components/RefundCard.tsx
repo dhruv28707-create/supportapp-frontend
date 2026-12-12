@@ -109,7 +109,7 @@ function RefundRow({ order, busy, disabled, onRefund, onExpired }: RowProps) {
  * hours after each purchase. Amounts and deadlines come from the server.
  */
 export default function RefundCard() {
-  const { isDeveloper, refreshPlan } = useToken();
+  const { refreshPlan } = useToken();
   const [options, setOptions] = useState<RefundOptions | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -127,11 +127,11 @@ export default function RefundCard() {
   useFocusEffect(
     useCallback(() => {
       mounted.current = true;
-      if (!isDeveloper) load();
+      load();
       return () => {
         mounted.current = false;
       };
-    }, [isDeveloper, load]),
+    }, [load]),
   );
 
   const doRefund = useCallback(
@@ -176,7 +176,7 @@ export default function RefundCard() {
     [doRefund],
   );
 
-  if (isDeveloper || !options || !options.canRefund || options.orders.length === 0) return null;
+  if (!options || !options.canRefund || options.orders.length === 0) return null;
 
   const { policy } = options;
 

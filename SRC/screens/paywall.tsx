@@ -28,7 +28,6 @@ import {
 } from "../services/safeSpaceApi";
 import type { PlanInfo } from "../hooks/usePlan";
 import { FREE_PERSONALITIES, TRIAL_DAYS, VALID_PERSONALITIES } from "../constants";
-import DeveloperBadge from "../components/DeveloperBadge";
 import { colors } from "../theme";
 
 const PERSONA_EMOJI: Record<string, string> = {
@@ -71,10 +70,8 @@ export default function PaywallScreen() {
     isTrial,
     trialDaysRemaining,
     trialUsed,
-    isDeveloper,
     subscribedPersonas,
     accessiblePersonas,
-    refreshDeveloperAccess,
   } = useToken();
 
   const normalizedPlan = (plan ?? "").toLowerCase();
@@ -284,11 +281,6 @@ export default function PaywallScreen() {
         return;
       }
       if (error instanceof TrialApiError) {
-        if (error.code === "developer_account") {
-          await refreshDeveloperAccess().catch(() => {});
-          Alert.alert("Developer account", "Developer accounts already have full access.");
-          return;
-        }
         if (error.code === "plan_mismatch") {
           await refreshPlan().catch(() => {});
           Alert.alert("Plan in use", error.message);
@@ -344,34 +336,6 @@ export default function PaywallScreen() {
             </View>
           )}
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (isDeveloper) {
-    return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backText}>← Back</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Personalities</Text>
-          <View style={styles.headerSpacer} />
-        </View>
-
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <Text style={styles.heroTitle}>Developer access</Text>
-          <Text style={styles.heroSub}>Your account already has full access</Text>
-
-          <View style={styles.allOwnedCard}>
-            <DeveloperBadge />
-            <Text style={[styles.allOwnedTitle, styles.developerHeadline]}>Unlimited (Developer)</Text>
-            <Text style={styles.allOwnedSub}>
-              Every persona is unlocked and messages never consume quota. Plans, trials,
-              and payments are disabled for developer accounts.
-            </Text>
-          </View>
-        </ScrollView>
       </SafeAreaView>
     );
   }
