@@ -14,6 +14,7 @@ import type { RootStackParamList } from "../navigation/AppNavigator";
 import auth from "@react-native-firebase/auth";
 import firestore from "@react-native-firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import { useToken } from "../context/TokenContext";
 import DeveloperBadge from "../components/DeveloperBadge";
 import { PLAN_COLORS, PLANS, PlanKey, APP_VERSION } from "../constants";
@@ -36,6 +37,9 @@ export default function SettingsScreen() {
   const quotaExempt = isDeveloper || unlimited;
   const [userProfile, setUserProfile] = useState<any>(null);
   const [deleting, setDeleting] = useState(false);
+  // Synchronous guard: `deleting` state updates asynchronously, so a fast
+  // double-tap could start two DELETE requests before it flips to true.
+  const deletingRef = useRef(false);
   const currentUser = auth().currentUser;
   const isLoggedIn = Boolean(currentUser);
 
@@ -122,6 +126,16 @@ export default function SettingsScreen() {
 
   const finishDeletedAndSignOut = async () => {
     await clearLocalStateAfterDelete();
+    // Drop the cached Google session too. Without this the Google account
+    // picker silently reuses the deleted account on the next sign-in.
+    const withinMs = <T,>(p: Promise<T>, ms: number) =>
+      Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+    try {
+      await withinMs(GoogleSignin.revokeAccess(), 3000);
+    } catch {}
+    try {
+      await withinMs(GoogleSignin.signOut(), 3000);
+    } catch {}
     try {
       await auth().signOut();
     } catch {}
@@ -138,7 +152,7 @@ export default function SettingsScreen() {
   };
 
   const handleDeleteAccount = () => {
-    if (deleting) return;
+    if (deleting || deletingRef.current) return;
     Alert.alert(
       "Delete Account",
       "This will permanently delete your account and all your conversations. This cannot be undone. We will also try to cancel your subscription automatically.",
@@ -157,7 +171,8 @@ export default function SettingsScreen() {
                   text: "Yes, Delete Everything",
                   style: "destructive",
                   onPress: async () => {
-                    if (deleting) return;
+                    if (deleting || deletingRef.current) return;
+                    deletingRef.current = true;
                     setDeleting(true);
                     try {
                       // 1. Long-timeout DELETE — the server purge can take 60s+.
@@ -276,6 +291,7 @@ export default function SettingsScreen() {
                       }
                       Alert.alert("Error", friendlyAuthError(error, "Could not delete your account. Please try again. You are still signed in."));
                     } finally {
+                      deletingRef.current = false;
                       setDeleting(false);
                     }
                   },
