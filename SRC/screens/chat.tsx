@@ -19,6 +19,7 @@ import firestore from "@react-native-firebase/firestore";
 import auth from "@react-native-firebase/auth";
 import { useToken } from "../context/TokenContext";
 import { CRISIS_HELPLINES, FALLBACK_PERSONALITY, getRetiredPersonalityLabel, isStrangerPersonality, normalizeGuidePath, VALID_PERSONALITIES } from "../constants";
+import { isCrisisMessage } from "../utils/crisisDetection";
 import { sendChatMessage } from "../api/client";
 import { useCountdown, formatCountdown, useOnlineStatus } from "../hooks/useCountdown";
 import { colors } from "../theme";
@@ -528,18 +529,6 @@ export default function ChatScreen() {
       unsubscribeHistory?.();
     };
   }, [conversationId, personality, themeKey, religionSubType, isStranger, isRetiredChat]);
-
-  const crisisPhrases = [
-    "want to die", "kill myself", "end my life", "suicide",
-    "don't want to live", "no reason to live", "better off dead",
-    "harm myself", "hurt myself", "can't go on", "give up on life",
-  ] as const;
-
-  const isCrisisMessage = (text: string): boolean => {
-    if (!text) return false;
-    const lower = text.toLowerCase();
-    return crisisPhrases.some((phrase) => lower.includes(phrase));
-  };
 
   const showCrisisSupport = (onContinue: () => void) => {
     const userName = userProfile?.firstName ?? "friend";
