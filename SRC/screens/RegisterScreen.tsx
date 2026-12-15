@@ -17,6 +17,7 @@ import { useNavigation } from "@react-navigation/native";
 import { SUPPORT_EMAIL } from "../constants";
 import { colors, radius, spacing, shadow, typography } from "../theme";
 import { normalizeEmail, isValidEmail, extractGoogleIdToken, friendlyAuthError } from "../utils/auth";
+import { PASSWORD_RULES, failedPasswordRules } from "../utils/password";
 
 export default function RegisterScreen() {
   const nav = useNavigation<any>();
@@ -55,8 +56,9 @@ export default function RegisterScreen() {
       Alert.alert("Invalid Email", "That email address looks invalid. Please check it and try again.");
       return;
     }
-    if (password.length < 6) {
-      Alert.alert("Weak Password", "Password must be at least 6 characters.");
+    const failedRules = failedPasswordRules(password);
+    if (failedRules.length) {
+      Alert.alert("Weak Password", "Password needs:\n• " + failedRules.join("\n• "));
       return;
     }
     const digitsOnly = emergencyContact.replace(/\D/g, "");
@@ -223,12 +225,21 @@ export default function RegisterScreen() {
           <Text style={styles.inputLabel}>Password *</Text>
           <TextInput
             style={styles.input}
-            placeholder="Minimum 6 characters"
+            placeholder="Create a strong password"
             placeholderTextColor={colors.textFaint}
             secureTextEntry
             value={password}
             onChangeText={setPassword}
           />
+          {password.length > 0 &&
+            PASSWORD_RULES.map((r) => (
+              <Text
+                key={r.label}
+                style={[styles.hint, { color: r.test(password) ? "#2e7d32" : colors.textFaint }]}
+              >
+                {r.test(password) ? "✓" : "○"} {r.label}
+              </Text>
+            ))}
         </View>
 
         <View style={styles.inputGroup}>

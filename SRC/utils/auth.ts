@@ -20,7 +20,7 @@ const FRIENDLY_AUTH_ERRORS: Record<string, string> = {
   'auth/wrong-password': 'Incorrect password. Please try again.',
   'auth/invalid-credential': 'Incorrect email or password. Please try again.',
   'auth/email-already-in-use': 'An account with this email already exists. Try signing in.',
-  'auth/weak-password': 'Password must be at least 6 characters.',
+  'auth/weak-password': 'Password is too weak. Use 8+ characters with upper, lower, number and symbol.',
   'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
   'auth/network-request-failed': 'Network error. Check your connection and try again.',
 };
