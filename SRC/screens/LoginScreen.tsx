@@ -48,6 +48,31 @@ export default function LoginScreen() {
     }
   };
 
+  const handleForgotPassword = async () => {
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanEmail) {
+      Alert.alert("Enter your email", "Enter the email address for your SafeSpace account first.");
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      Alert.alert("Invalid Email", "That email address looks invalid. Please check it and try again.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await auth().sendPasswordResetEmail(cleanEmail);
+      Alert.alert(
+        "Check your email",
+        "If this email has a SafeSpace account, we sent a password-reset link. Open it to choose a new password, then sign in here."
+      );
+    } catch (error: any) {
+      Alert.alert("Could not send reset email", friendlyAuthError(error, "Please try again in a moment."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     if (loading) return;
     // Consent is collected BEFORE any Firebase session is created, so a user
@@ -194,6 +219,15 @@ export default function LoginScreen() {
           </View>
 
           <TouchableOpacity
+            style={styles.forgotPasswordButton}
+            onPress={handleForgotPassword}
+            disabled={loading}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={[styles.primaryButton, loading && styles.primaryButtonDisabled]}
             onPress={handleLogin}
             disabled={loading}
@@ -281,6 +315,8 @@ const styles = StyleSheet.create({
     fontSize: typography.body,
     color: colors.text,
   },
+  forgotPasswordButton: { alignSelf: "flex-end", marginTop: -spacing.sm, marginBottom: spacing.lg },
+  forgotPasswordText: { color: colors.primary, fontSize: typography.label, fontWeight: "700" },
   primaryButton: {
     backgroundColor: colors.primary,
     borderRadius: radius.md,
