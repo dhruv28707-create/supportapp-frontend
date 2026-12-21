@@ -21,6 +21,7 @@ import { PASSWORD_RULES, failedPasswordRules } from "../utils/password";
 import { assessDateOfBirth, DateOfBirthError, UnderageError, UNDERAGE_MESSAGE } from "../utils/age";
 import { recordAdultAge } from "../services/ageEligibilityApi";
 import { holdAuthGate, releaseAuthGate } from "../utils/authGate";
+import DateOfBirthPicker, { formatDateOfBirth } from "../components/DateOfBirthPicker";
 
 export default function RegisterScreen() {
   const nav = useNavigation<any>();
@@ -29,7 +30,7 @@ export default function RegisterScreen() {
   const [gender, setGender] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState<Date | null>(null);
   const [emergencyContact, setEmergencyContact] = useState("");
   const [loading, setLoading] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
@@ -39,7 +40,8 @@ export default function RegisterScreen() {
 
   const getAdultDateOfBirth = (): string | null => {
     try {
-      return assessDateOfBirth(dateOfBirth).dateOfBirth;
+      if (!dateOfBirth) throw new DateOfBirthError('Select your date of birth.');
+      return assessDateOfBirth(formatDateOfBirth(dateOfBirth)).dateOfBirth;
     } catch (error) {
       Alert.alert(
         error instanceof UnderageError ? "SafeSpace is for adults" : "Date of birth",
@@ -64,7 +66,7 @@ export default function RegisterScreen() {
 
   const handleRegister = async () => {
     const cleanEmail = normalizeEmail(email);
-    if (!firstName.trim() || !lastName.trim() || !cleanEmail || !password || !gender || !dateOfBirth.trim()) {
+    if (!firstName.trim() || !lastName.trim() || !cleanEmail || !password || !gender || !dateOfBirth) {
       Alert.alert("Missing Fields", "Please fill all required fields.");
       return;
     }
@@ -274,15 +276,7 @@ export default function RegisterScreen() {
 
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>Date of Birth *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="DD/MM/YYYY"
-            placeholderTextColor={colors.textFaint}
-            keyboardType="number-pad"
-            maxLength={10}
-            value={dateOfBirth}
-            onChangeText={setDateOfBirth}
-          />
+          <DateOfBirthPicker value={dateOfBirth} onChange={setDateOfBirth} />
           <Text style={styles.hint}>SafeSpace is available only to people aged 18 or older.</Text>
         </View>
 

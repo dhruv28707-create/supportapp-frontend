@@ -56,6 +56,8 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   statusCodes: { SIGN_IN_CANCELLED: 'SIGN_IN_CANCELLED' },
 }));
 
+jest.mock('@react-native-community/datetimepicker', () => 'DateTimePicker');
+
 jest.mock('react-native-razorpay', () => ({
   __esModule: true,
   default: { open: jest.fn(async () => ({})) },
