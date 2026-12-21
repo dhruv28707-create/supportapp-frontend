@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BACKEND_URL } from '../constants';
+import NetInfo from '@react-native-community/netinfo';
 
 type TargetTime = number | string | null | undefined;
 
@@ -58,41 +58,12 @@ export function useOnlineStatus(cacheMs = 10_000): boolean {
   const [online, setOnline] = useState(true);
 
   useEffect(() => {
-    let cancelled = false;
-    let abortTimer: ReturnType<typeof setTimeout> | null = null;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
-
-    const check = async () => {
-      const controller = new AbortController();
-      abortTimer = setTimeout(() => controller.abort(), 3000);
-      try {
-        const res = await fetch(`${BACKEND_URL}/api/health`, {
-          method: 'GET',
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          if (!cancelled) setOnline(false);
-          return;
-        }
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled) setOnline(data.firebase !== 'disconnected');
-      } catch {
-        if (!cancelled) setOnline(false);
-      } finally {
-        if (abortTimer) {
-          clearTimeout(abortTimer);
-          abortTimer = null;
-        }
-      }
-    };
-
-    check();
-    pollTimer = setInterval(check, cacheMs);
-    return () => {
-      cancelled = true;
-      if (abortTimer) clearTimeout(abortTimer);
-      if (pollTimer) clearInterval(pollTimer);
-    };
+    // Connectivity is a device fact, not a backend health-check result. A
+    // slow cold start must never make a connected person look offline.
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      setOnline(state.isConnected !== false && state.isInternetReachable !== false);
+    });
+    return unsubscribe;
   }, [cacheMs]);
 
   return online;

@@ -58,6 +58,11 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 
 jest.mock('@react-native-community/datetimepicker', () => 'DateTimePicker');
 
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { addEventListener: jest.fn(() => jest.fn()) },
+}));
+
 jest.mock('react-native-razorpay', () => ({
   __esModule: true,
   default: { open: jest.fn(async () => ({})) },

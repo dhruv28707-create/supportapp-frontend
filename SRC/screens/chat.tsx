@@ -23,6 +23,7 @@ import { isCrisisMessage } from "../utils/crisisDetection";
 import { sendChatMessage } from "../api/client";
 import { useCountdown, formatCountdown, useOnlineStatus } from "../hooks/useCountdown";
 import { colors } from "../theme";
+import { isTransientNetworkError } from "../utils/network";
 
 type ChatNavProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -298,6 +299,7 @@ const isChatInFlight = () => chatInFlight !== null;
 const ABUSE_COOLDOWN_MS = 60_000;
 const UPSTREAM_AUTO_RETRY_DELAY_MS = 2_000;
 const UPSTREAM_MANUAL_RETRY_DELAY_MS = 20_000;
+const NETWORK_AUTO_RETRY_DELAY_MS = 1_500;
 
 type LimitSignal = {
   hit: boolean;
@@ -390,10 +392,12 @@ export default function ChatScreen() {
     message?: string;
     autoRetrying?: boolean;
     cooldownUntil?: number;
+    reason?: "upstream" | "network";
   } | null>(null);
 
   // Auto-retry budget for 503 upstream failures: at most ONE per session.
   const upstreamAutoRetriesRef = useRef(0);
+  const networkAutoRetriesRef = useRef(0);
 
   const inputRef = useRef<TextInput>(null);
 
@@ -780,6 +784,7 @@ export default function ChatScreen() {
               hit: true,
               autoRetrying: true,
               message: currentInput,
+              reason: "upstream",
             });
             await new Promise((r) => setTimeout(r, UPSTREAM_AUTO_RETRY_DELAY_MS));
             await executeSend(currentInput, { retry: true });
@@ -789,6 +794,7 @@ export default function ChatScreen() {
             hit: true,
             cooldownUntil: Date.now() + UPSTREAM_MANUAL_RETRY_DELAY_MS,
             message: currentInput,
+            reason: "upstream",
           });
           return;
         }
@@ -894,6 +900,7 @@ export default function ChatScreen() {
         }
 
         upstreamAutoRetriesRef.current = 0;
+        networkAutoRetriesRef.current = 0;
         setServiceError(null);
 
         // The server is the source of truth for quota — refetch after every
@@ -902,6 +909,17 @@ export default function ChatScreen() {
       } catch (error: any) {
         if (__DEV__) console.log("handleSend error:", error?.message);
         dropPartialStream();
+        if (isTransientNetworkError(error)) {
+          if (!opts?.retry && networkAutoRetriesRef.current < 1) {
+            networkAutoRetriesRef.current += 1;
+            setServiceError({ hit: true, autoRetrying: true, message: currentInput, reason: "network" });
+            await new Promise((resolve) => setTimeout(resolve, NETWORK_AUTO_RETRY_DELAY_MS));
+            await executeSend(currentInput, { retry: true });
+            return;
+          }
+          setServiceError({ hit: true, message: currentInput, reason: "network" });
+          return;
+        }
         const text = error?.name === 'AbortError'
           ? "That took too long — please try again."
           : "Sorry, I couldn't respond right now. Please try again.";
@@ -1103,7 +1121,7 @@ export default function ChatScreen() {
         <View style={[styles.offlineBanner, { borderColor: theme.inputBorder }]}>
           <Text style={[styles.offlineIcon]}>📶</Text>
           <Text style={[styles.offlineText, { color: theme.typingColor }]}>
-            You're offline. Messages will be sent when you reconnect.
+            You're offline. Reconnect to send a message.
           </Text>
         </View>
       )}
@@ -1136,11 +1154,17 @@ export default function ChatScreen() {
               <View style={styles.limitBannerCopy}>
                 <Text style={[styles.limitTitle, styles.serviceErrorTitle]}>
                   {serviceError.autoRetrying
-                    ? "AI is briefly unavailable, retrying shortly…"
-                    : "AI is briefly unavailable"}
+                    ? serviceError.reason === "network"
+                      ? "Connection is unstable, retrying shortly…"
+                      : "AI is briefly unavailable, retrying shortly…"
+                    : serviceError.reason === "network"
+                      ? "Could not reach SafeSpace"
+                      : "AI is briefly unavailable"}
                 </Text>
                 <Text style={styles.serviceErrorSub}>
-                  Temporary error. Quota was NOT consumed.
+                  {serviceError.reason === "network"
+                    ? "Your message is still here. Retry when your connection is ready."
+                    : "Temporary error. Quota was NOT consumed."}
                 </Text>
               </View>
             </View>
