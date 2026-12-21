@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import auth, { FirebaseAuthTypes } from "@react-native-firebase/auth";
 import { colors } from "../theme";
 import { isAuthGateHeld, subscribeAuthGate } from "../utils/authGate";
+import { hasRecordedAdultAge } from "../services/ageEligibilityApi";
 
 import AuthScreen from "../screens/auth-screen";
 import LoginScreen from "../screens/LoginScreen";
@@ -15,6 +16,7 @@ import ConversationHistoryScreen from "../screens/ConversationHistoryScreen";
 import SettingsScreen from "../screens/Settingsscreen";
 import PolicyScreen from "../screens/Policyscreen";
 import UsageScreen from "../screens/UsageScreen";
+import AgeEligibilityScreen from "../screens/AgeEligibilityScreen";
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -27,6 +29,7 @@ export type RootStackParamList = {
   ConversationHistory: { filterPersonality? : string} | undefined;
   Settings: { initialPolicyTab?: string } | undefined;
   Usage: undefined;
+  AgeVerification: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -45,6 +48,7 @@ export default function AppNavigator() {
   // While LoginScreen is still verifying a Google account, stay on the guest
   // stack even though Firebase already has a session.
   const [gateHeld, setGateHeld] = useState(isAuthGateHeld());
+  const [ageEligible, setAgeEligible] = useState<boolean | null>(null);
 
   useEffect(() => subscribeAuthGate(() => setGateHeld(isAuthGateHeld())), []);
 
@@ -57,6 +61,20 @@ export default function AppNavigator() {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    if (!user || gateHeld) {
+      setAgeEligible(null);
+      return;
+    }
+    let active = true;
+    hasRecordedAdultAge()
+      .then((eligible) => active && setAgeEligible(eligible))
+      .catch(() => active && setAgeEligible(false));
+    return () => {
+      active = false;
+    };
+  }, [user, gateHeld]);
+
   if (loading) {
     return (
       <View style={styles.loading}>
@@ -67,13 +85,21 @@ export default function AppNavigator() {
 
   const effectiveUser = gateHeld ? null : user;
 
+  if (effectiveUser && ageEligible === null) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
   return (
     // Key forces a full nav-state reset on sign-in/out. Without this, routes
     // that exist in both stacks (Policy) are preserved across the auth flip,
     // so logging out from Settings could leave you stranded on Policy
     // instead of landing on Auth/Login.
     <Stack.Navigator key={effectiveUser ? 'authed' : 'guest'} screenOptions={{ headerShown: false }}>
-      {effectiveUser ? (
+      {effectiveUser && ageEligible ? (
         <>
           <Stack.Screen name="Lobby" component={Lobby} />
           <Stack.Screen name="chat" component={Chat} />
@@ -83,6 +109,10 @@ export default function AppNavigator() {
           <Stack.Screen name="Usage" component={UsageScreen} />
           <Stack.Screen name="Policy" component={PolicyScreen} />
         </>
+      ) : effectiveUser ? (
+        <Stack.Screen name="AgeVerification">
+          {() => <AgeEligibilityScreen onVerified={() => setAgeEligible(true)} />}
+        </Stack.Screen>
       ) : (
         <>
           <Stack.Screen name="Auth" component={AuthScreen} />

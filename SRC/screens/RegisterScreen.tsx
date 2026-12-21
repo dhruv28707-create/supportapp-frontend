@@ -18,6 +18,9 @@ import { SUPPORT_EMAIL } from "../constants";
 import { colors, radius, spacing, shadow, typography } from "../theme";
 import { normalizeEmail, isValidEmail, extractGoogleIdToken, friendlyAuthError } from "../utils/auth";
 import { PASSWORD_RULES, failedPasswordRules } from "../utils/password";
+import { assessDateOfBirth, DateOfBirthError, UnderageError, UNDERAGE_MESSAGE } from "../utils/age";
+import { recordAdultAge } from "../services/ageEligibilityApi";
+import { holdAuthGate, releaseAuthGate } from "../utils/authGate";
 
 export default function RegisterScreen() {
   const nav = useNavigation<any>();
@@ -26,12 +29,25 @@ export default function RegisterScreen() {
   const [gender, setGender] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
   const [emergencyContact, setEmergencyContact] = useState("");
   const [loading, setLoading] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const contactHintShown = useRef(false);
 
   const genders = ["Male", "Female", "Other", "Prefer not to say"];
+
+  const getAdultDateOfBirth = (): string | null => {
+    try {
+      return assessDateOfBirth(dateOfBirth).dateOfBirth;
+    } catch (error) {
+      Alert.alert(
+        error instanceof UnderageError ? "SafeSpace is for adults" : "Date of birth",
+        error instanceof UnderageError ? UNDERAGE_MESSAGE : error instanceof DateOfBirthError ? error.message : "Enter a valid date of birth."
+      );
+      return null;
+    }
+  };
 
   const handleEmergencyContactFocus = () => {
     if (contactHintShown.current) return;
@@ -48,10 +64,12 @@ export default function RegisterScreen() {
 
   const handleRegister = async () => {
     const cleanEmail = normalizeEmail(email);
-    if (!firstName.trim() || !lastName.trim() || !cleanEmail || !password || !gender) {
+    if (!firstName.trim() || !lastName.trim() || !cleanEmail || !password || !gender || !dateOfBirth.trim()) {
       Alert.alert("Missing Fields", "Please fill all required fields.");
       return;
     }
+    const adultDateOfBirth = getAdultDateOfBirth();
+    if (!adultDateOfBirth) return;
     if (!isValidEmail(cleanEmail)) {
       Alert.alert("Invalid Email", "That email address looks invalid. Please check it and try again.");
       return;
@@ -79,9 +97,13 @@ export default function RegisterScreen() {
     }
 
     setLoading(true);
+    let gateHeld = false;
     try {
+      holdAuthGate();
+      gateHeld = true;
       const userCredential = await auth().createUserWithEmailAndPassword(cleanEmail, password);
       const uid = userCredential.user.uid;
+      await recordAdultAge(adultDateOfBirth);
 
       await firestore().collection("users").doc(uid).set({
         firstName: firstName.trim(),
@@ -96,11 +118,14 @@ export default function RegisterScreen() {
     } catch (error: any) {
       Alert.alert("Registration Failed", friendlyAuthError(error, "Could not create your account. Please try again."));
     } finally {
+      if (gateHeld) releaseAuthGate();
       setLoading(false);
     }
   };
 
   const handleGoogleSignIn = async () => {
+    const adultDateOfBirth = getAdultDateOfBirth();
+    if (!adultDateOfBirth) return;
     if (!agreedToTerms) {
       Alert.alert(
         "Please Accept Terms",
@@ -113,8 +138,11 @@ export default function RegisterScreen() {
       return;
     }
 
+    let gateHeld = false;
     try {
       setLoading(true);
+      holdAuthGate();
+      gateHeld = true;
       await GoogleSignin.hasPlayServices();
       const userInfo = await GoogleSignin.signIn();
       const idToken = extractGoogleIdToken(userInfo);
@@ -125,6 +153,7 @@ export default function RegisterScreen() {
       const googleCredential = auth.GoogleAuthProvider.credential(idToken);
       const userCredential = await auth().signInWithCredential(googleCredential);
       const uid = userCredential.user.uid;
+      await recordAdultAge(adultDateOfBirth);
 
       const userDoc = await firestore().collection("users").doc(uid).get();
       if (!userDoc.exists()) {
@@ -148,6 +177,7 @@ export default function RegisterScreen() {
         Alert.alert("Google Sign-In Failed", friendlyAuthError(error, "Could not sign in with Google. Please try again."));
       }
     } finally {
+      if (gateHeld) releaseAuthGate();
       setLoading(false);
     }
   };
@@ -240,6 +270,20 @@ export default function RegisterScreen() {
                 {r.test(password) ? "✓" : "○"} {r.label}
               </Text>
             ))}
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={styles.inputLabel}>Date of Birth *</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="DD/MM/YYYY"
+            placeholderTextColor={colors.textFaint}
+            keyboardType="number-pad"
+            maxLength={10}
+            value={dateOfBirth}
+            onChangeText={setDateOfBirth}
+          />
+          <Text style={styles.hint}>SafeSpace is available only to people aged 18 or older.</Text>
         </View>
 
         <View style={styles.inputGroup}>
