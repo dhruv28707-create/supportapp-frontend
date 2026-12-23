@@ -23,6 +23,11 @@ jest.mock('@react-native-firebase/auth', () => {
   return { __esModule: true, default: jest.fn(() => mockAuth) };
 });
 
+jest.mock('@react-native-firebase/app-check', () => () => ({
+  activate: jest.fn(async () => {}),
+  getToken: jest.fn(async () => ({ token: 'test-app-check' })),
+}));
+
 jest.mock('@react-native-firebase/firestore', () => {
   const makeDoc = () => ({
     get: jest.fn(async () => ({ exists: false, data: () => ({}) })),

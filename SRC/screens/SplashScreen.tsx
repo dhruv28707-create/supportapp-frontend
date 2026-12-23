@@ -34,7 +34,7 @@ type AshParticle = {
 };
 
 const buildAshParticles = (): AshParticle[] =>
-  Array.from({ length: 34 }, (_, index) => {
+  Array.from({ length: 18 }, (_, index) => {
     const column = index % 10;
     const row = Math.floor(index / 10);
     const startX = column * (width / 9) + (index % 2 === 0 ? -8 : 8);
@@ -45,8 +45,8 @@ const buildAshParticles = (): AshParticle[] =>
       endX: startX + (index % 3 - 1) * 28,
       startY: -40 - row * 28,
       endY: height * 0.42 + (index % 5) * 18,
-      delay: index * 34,
-      duration: 1450 + (index % 6) * 130,
+      delay: index * 16,
+      duration: 620 + (index % 6) * 44,
       opacity: new Animated.Value(0),
       progress: new Animated.Value(0),
     };
@@ -57,15 +57,13 @@ interface Props {
 }
 
 export default function SplashScreen({ onFinish }: Props) {
-  const ashParticles = useRef(buildAshParticles()).current;
+  const [ashParticles] = React.useState(buildAshParticles);
   const logoOpacity = useRef(new Animated.Value(0)).current;
   const logoScale = useRef(new Animated.Value(0.82)).current;
   const logoTranslateY = useRef(new Animated.Value(16)).current;
   const screenOpacity = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    const hasLogo = hasValidLogo(logoSource);
-    const splashDuration = hasLogo ? 3400 : 1800;
     let finished = false;
     let safetyTimer: ReturnType<typeof setTimeout>;
     const finishOnce = () => {
@@ -100,47 +98,48 @@ export default function SplashScreen({ onFinish }: Props) {
       ]),
     );
 
-    Animated.parallel([
-      Animated.stagger(16, ashFall),
+    const animation = Animated.parallel([
+      ...ashFall,
       Animated.sequence([
-        Animated.delay(hasLogo ? 720 : 400),
+        Animated.delay(140),
         Animated.parallel([
           Animated.timing(logoOpacity, {
             toValue: 1,
-            duration: 760,
+            duration: 380,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
           Animated.timing(logoTranslateY, {
             toValue: 0,
-            duration: 760,
+            duration: 380,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
           Animated.sequence([
             Animated.timing(logoScale, {
               toValue: 1.18,
-              duration: 420,
+              duration: 220,
               easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
             }),
             Animated.timing(logoScale, {
               toValue: 1,
-              duration: 360,
+              duration: 180,
               easing: Easing.inOut(Easing.cubic),
               useNativeDriver: true,
             }),
           ]),
         ]),
-        Animated.delay(hasLogo ? 780 : 400),
+        Animated.delay(360),
         Animated.timing(screenOpacity, {
           toValue: 0,
-          duration: 520,
+          duration: 220,
           easing: Easing.inOut(Easing.quad),
           useNativeDriver: true,
         }),
       ]),
-    ]).start(({ finished: animFinished }) => {
+    ]);
+    animation.start(({ finished: animFinished }) => {
       if (animFinished) {
         clearTimeout(safetyTimer);
         finishOnce();
@@ -148,8 +147,12 @@ export default function SplashScreen({ onFinish }: Props) {
     });
 
     // Fallback so a stalled animation still moves past splash.
-    safetyTimer = setTimeout(() => finishOnce(), splashDuration + 500);
-    return () => clearTimeout(safetyTimer);
+    safetyTimer = setTimeout(finishOnce, 1600);
+    return () => {
+      finished = true;
+      clearTimeout(safetyTimer);
+      animation.stop();
+    };
   }, [
     ashParticles,
     logoOpacity,

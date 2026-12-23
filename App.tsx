@@ -55,7 +55,7 @@ class ErrorBoundary extends React.Component<
         </View>
       );
     }
-    return this.state.error ? null : this.props.children;
+    return this.props.children;
   }
 }
 
@@ -63,17 +63,15 @@ export default function App() {
   const [splashDone, setSplashDone] = useState(false);
   useEffect(() => setupNotifications(), []);
 
-  if (!splashDone) {
-    return <SplashScreen onFinish={() => setSplashDone(true)} />;
-  }
-
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
-        <UpdatePrompt />
+        {splashDone && <UpdatePrompt />}
         <TokenProvider>
           <NavigationContainer>
-            <AppNavigator />
+            <AppNavigator
+              splash={splashDone ? null : <SplashScreen onFinish={() => setSplashDone(true)} />}
+            />
           </NavigationContainer>
         </TokenProvider>
       </SafeAreaProvider>

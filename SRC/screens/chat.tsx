@@ -16,6 +16,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { SafeAreaView } from "react-native-safe-area-context";
 import firestore from "@react-native-firebase/firestore";
+import { saveChatMessage } from "../services/saveChatMessage";
 import auth from "@react-native-firebase/auth";
 import { useToken } from "../context/TokenContext";
 import { CRISIS_HELPLINES, FALLBACK_PERSONALITY, getRetiredPersonalityLabel, isStrangerPersonality, normalizeGuidePath, VALID_PERSONALITIES } from "../constants";
@@ -426,23 +427,6 @@ export default function ChatScreen() {
     return cleanText.length > 48 ? `${cleanText.slice(0, 48)}...` : cleanText;
   };
 
-  const ensureConversation = async (uid: string, firstMessage: string) => {
-    if (isStranger) return undefined;
-    if (conversationId) return conversationId;
-    const newConversationRef = conversationsRef(uid).doc();
-    const storedPersonality = personality === "Guide" && religionSubType ? `Guide_${religionSubType}` : personality;
-    await newConversationRef.set({
-      title: buildConversationTitle(firstMessage),
-      personality: storedPersonality,
-      createdAt: firestore.FieldValue.serverTimestamp(),
-      updatedAt: firestore.FieldValue.serverTimestamp(),
-      lastMessage: firstMessage,
-      messageCount: 0,
-    });
-    setConversationId(newConversationRef.id);
-    return newConversationRef.id;
-  };
-
   useEffect(() => {
     const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
       setKeyboardHeight(e.endCoordinates.height);
@@ -457,12 +441,11 @@ export default function ChatScreen() {
   }, []);
 
   useEffect(() => {
-    const welcomeKey = themeKey;
     const welcome: Message = {
       id: makeMessageId(),
       text: isRetiredChat
         ? RETIRED_CHAT_NOTICE
-        : welcomeMessages[welcomeKey] ?? welcomeMessages[personality] ?? welcomeMessages[FALLBACK_PERSONALITY],
+        : welcomeMessages[themeKey] ?? welcomeMessages[personality] ?? welcomeMessages[FALLBACK_PERSONALITY],
       sender: "ai",
       personality,
       religionSubType,
@@ -473,66 +456,51 @@ export default function ChatScreen() {
     setConversationId(isStranger ? undefined : initialConversationId);
   }, [initialConversationId, personality, themeKey, religionSubType, isStranger, isRetiredChat]);
 
+  const profileUid = auth().currentUser?.uid;
   useEffect(() => {
-    const uid = auth().currentUser?.uid;
-    const welcomeKey = themeKey;
-    const welcome: Message = {
-      id: makeMessageId(),
-      text: isRetiredChat
-        ? RETIRED_CHAT_NOTICE
-        : welcomeMessages[welcomeKey] ?? welcomeMessages[personality] ?? welcomeMessages[FALLBACK_PERSONALITY],
-      sender: "ai",
-      personality,
-      religionSubType,
-      isConversationMessage: false,
-    };
-    let unsubscribeHistory: undefined | (() => void);
+    if (!profileUid) return;
+    let active = true;
+    firestore().collection("users").doc(profileUid).get()
+      .then((doc) => {
+        if (active && doc.exists()) setUserProfile(doc.data());
+      })
+      .catch(() => {
+        if (__DEV__) console.warn("Unable to load chat profile");
+      });
+    return () => { active = false; };
+  }, [profileUid]);
 
-    if (uid) {
-      firestore()
-        .collection("users")
-        .doc(uid)
-        .get()
-        .then((doc) => {
-          if (doc.exists()) setUserProfile(doc.data());
-        });
-
-      // Stranger: no history listener — nothing is saved, nothing to load.
-      if (!isStranger && conversationId) {
-        unsubscribeHistory = conversationMessagesRef(uid, conversationId)
-          .orderBy("createdAt", "asc")
-          .onSnapshot(
-            (snapshot) => {
-              const savedMessages = snapshot.docs.map((doc) => {
-                const data = doc.data();
-                const sender = data.role === "user" || data.sender === "user" ? "user" : "ai";
-                return {
-                  id: doc.id,
-                  text: normalizeNewlines(data.content ?? data.text ?? ""),
-                  sender,
-                  personality: data.personality || personality,
-                  religionSubType: religionSubType,
-                  isConversationMessage: Boolean(data.content ?? data.text),
-                } as Message;
-              });
-              setMessages((prev) =>
-                savedMessages.length > 0 ? savedMessages : prev.length > 0 ? prev : [welcome]
-              );
-            },
-            (error) => {
-              if (__DEV__) console.log("conversation listener error:", error?.message);
-              setMessages((prev) => (prev.length > 0 ? prev : [welcome]));
-            }
-          );
-      }
-    }
-
+  useEffect(() => {
     const timer = setTimeout(() => inputRef.current?.focus(), 300);
-    return () => {
-      clearTimeout(timer);
-      unsubscribeHistory?.();
-    };
-  }, [conversationId, personality, themeKey, religionSubType, isStranger, isRetiredChat]);
+    return () => clearTimeout(timer);
+  }, [initialConversationId, themeKey]);
+
+  useEffect(() => {
+    if (!profileUid || isStranger || !conversationId) return;
+
+    return conversationMessagesRef(profileUid, conversationId)
+      .orderBy("createdAt", "asc")
+      .onSnapshot(
+        (snapshot) => {
+          const savedMessages = snapshot.docs.map((doc) => {
+            const data = doc.data();
+            const sender = data.role === "user" || data.sender === "user" ? "user" : "ai";
+            return {
+              id: doc.id,
+              text: normalizeNewlines(data.content ?? data.text ?? ""),
+              sender,
+              personality: data.personality || personality,
+              religionSubType: religionSubType,
+              isConversationMessage: Boolean(data.content ?? data.text),
+            } as Message;
+          });
+          if (savedMessages.length) setMessages(savedMessages);
+        },
+        (error) => {
+          if (__DEV__) console.log("conversation listener error:", error?.message);
+        }
+      );
+  }, [profileUid, conversationId, personality, religionSubType, isStranger]);
 
   const showCrisisSupport = (onContinue: () => void) => {
     const userName = userProfile?.firstName ?? "friend";
@@ -642,24 +610,10 @@ export default function ChatScreen() {
         setMessages((prev) => prev.filter((m) => m.id !== id));
       };
       try {
-        let activeConversationId: string | undefined = conversationId;
-        if (!isStranger) {
-          try {
-            activeConversationId = await ensureConversation(uid, currentInput);
-          } catch (e: any) {
-            console.warn('ensureConversation failed — continuing without history:', e?.message);
-          }
-        } else {
-          activeConversationId = undefined;
-        }
-        const storedPersonality = personality === "Guide" && religionSubType ? `Guide_${religionSubType}` : personality;
-
-        // Stranger entries are never persisted; paid personas honor
-        // storeHistory:false / noHistory:true from the response by dropping
-        // the turn from Firestore as well.
-        const userDocRef = !isStranger && activeConversationId
-          ? conversationMessagesRef(uid, activeConversationId).doc(userMessage.id)
-          : null;
+        let conversation = isStranger ? null : conversationId
+          ? conversationRef(uid, conversationId)
+          : conversationsRef(uid).doc();
+        const guidePath = personality === "Guide" ? religionSubType : undefined;
 
         const requestBody: {
           message: string;
@@ -679,27 +633,13 @@ export default function ChatScreen() {
           requestBody.religionSubType = religionSubType;
         }
 
-        if (userDocRef) {
+        if (conversation) {
           try {
-            await userDocRef.set({
-              text: userMessage.text,
-              sender: userMessage.sender,
-              content: userMessage.text,
-              role: "user",
-              personality: storedPersonality,
-              ...(personality === "Guide" && religionSubType ? { religionSubType } : {}),
-              createdAt: firestore.FieldValue.serverTimestamp(),
-            });
-            await conversationRef(uid, activeConversationId!).set(
-              {
-                personality: storedPersonality,
-                updatedAt: firestore.FieldValue.serverTimestamp(),
-                lastMessage: currentInput,
-                messageCount: firestore.FieldValue.increment(1),
-              },
-              { merge: true }
-            );
+            await saveChatMessage(conversation, userMessage, themeKey, guidePath,
+              conversationId ? undefined : buildConversationTitle(currentInput));
+            if (!conversationId) setConversationId(conversation.id);
           } catch (writeError: any) {
+            if (!conversationId) conversation = null;
             console.warn("save user message error:", writeError.message);
           }
         }
@@ -860,25 +800,9 @@ export default function ChatScreen() {
             religionSubType: religionSubType,
             isConversationMessage: true,
           };
-          if (!noHistory && activeConversationId) {
+          if (!noHistory && conversation) {
             try {
-              await conversationMessagesRef(uid, activeConversationId).doc(aiReply.id).set({
-                text: aiReply.text,
-                sender: aiReply.sender,
-                content: aiReply.text,
-                role: "assistant",
-                personality: echoedPersonality,
-                ...(personality === "Guide" && religionSubType ? { religionSubType } : {}),
-                createdAt: firestore.FieldValue.serverTimestamp(),
-              });
-              await conversationRef(uid, activeConversationId).set(
-                {
-                  updatedAt: firestore.FieldValue.serverTimestamp(),
-                  lastMessage: aiReply.text,
-                  messageCount: firestore.FieldValue.increment(1),
-                },
-                { merge: true }
-              );
+              await saveChatMessage(conversation, aiReply, echoedPersonality, guidePath);
             } catch (writeError: any) {
               console.warn("save ai message error:", writeError.message);
             }
@@ -891,10 +815,10 @@ export default function ChatScreen() {
             return [...prev, aiReply];
           });
         }
-        if (noHistory && userDocRef) {
+        if (noHistory && conversation) {
           // Strip the already-persisted user turn — this persona never persists.
           try {
-            await userDocRef.delete();
+            await conversation.collection("messages").doc(userMessage.id).delete();
           } catch {}
           setMessages((prev) => withoutRetriedMessage(prev, currentInput));
         }
@@ -1036,7 +960,8 @@ export default function ChatScreen() {
     }
   }, [limitSignal.hit, limitSignal.kind, isLimitReached]);
 
-  const renderMessage = ({ item }: { item: Message }) => {
+  const scrollToEnd = useCallback(() => flatListRef.current?.scrollToEnd({ animated: true }), []);
+  const renderMessage = useCallback(({ item }: { item: Message }) => {
     const itemPersona = item.personality || personality;
     const itemEmoji = personalityEmoji[itemPersona] || personalityEmoji[themeKey] || "💬";
 
@@ -1078,7 +1003,7 @@ export default function ChatScreen() {
         </View>
       </View>
     );
-  };
+  }, [personality, themeKey, theme, isStranger]);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.safeBg }]} edges={["top"]}>
@@ -1131,11 +1056,10 @@ export default function ChatScreen() {
           ref={flatListRef}
           data={messages}
           renderItem={renderMessage}
-          keyExtractor={(item) => item.id}
           contentContainerStyle={styles.chatArea}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-          onLayout={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          onContentSizeChange={scrollToEnd}
+          onLayout={scrollToEnd}
         />
 
         {loading && (

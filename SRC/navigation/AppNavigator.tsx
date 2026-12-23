@@ -44,7 +44,7 @@ const styles = StyleSheet.create({
   },
 });
 
-export default function AppNavigator() {
+export default function AppNavigator({ splash }: { splash: React.ReactElement | null }) {
   const [user, setUser] = useState<FirebaseAuthTypes.User | null>(null);
   const [loading, setLoading] = useState(true);
   // While LoginScreen is still verifying a Google account, stay on the guest
@@ -77,17 +77,10 @@ export default function AppNavigator() {
     };
   }, [user, gateHeld]);
 
-  if (loading) {
-    return (
-      <View style={styles.loading}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
-
+  // Check the session and age during the animation, before exposing any routes.
+  if (splash) return splash;
   const effectiveUser = gateHeld ? null : user;
-
-  if (effectiveUser && ageEligible === null) {
+  if (loading || (effectiveUser && ageEligible === null)) {
     return (
       <View style={styles.loading}>
         <ActivityIndicator size="large" color={colors.primary} />
