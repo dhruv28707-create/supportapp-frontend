@@ -25,11 +25,16 @@ import {
 } from "../services/safeSpaceApi";
 import { colors } from "../theme";
 import { friendlyAuthError } from "../utils/auth";
+import { isAdminUser } from "../utils/admin";
 
 type SettingsNavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function SettingsScreen() {
   const navigation = useNavigation<SettingsNavProp>();
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    isAdminUser().then(setIsAdmin).catch(() => {});
+  }, []);
   const route = useRoute<any>();
   const { plan, messagesRemaining, nextRefreshAt, expiresAt, isTrial, trialEndsAt, refreshPlan, showRefillTimer, messagesUsed, messagesTotal, quotaPercent, unlimited, uiHints } = useToken();
   // Server-unlimited accounts never see quota UI (§E).
@@ -423,6 +428,12 @@ export default function SettingsScreen() {
             <Text style={styles.menuLabel}>emotionalsupapp1912@gmail.com</Text>
           </View>
         </View>
+
+        {isAdmin && (
+          <TouchableOpacity style={styles.upgradeBtn} onPress={() => navigation.navigate("AdminNotify")} activeOpacity={0.85}>
+            <Text style={styles.upgradeBtnText}>Send notification</Text>
+          </TouchableOpacity>
+        )}
 
         {isLoggedIn && (
           <>

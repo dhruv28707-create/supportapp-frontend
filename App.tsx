@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { setupNotifications } from "./SRC/utils/notification";
 import { Platform, Text, View, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -60,6 +61,7 @@ class ErrorBoundary extends React.Component<
 
 export default function App() {
   const [splashDone, setSplashDone] = useState(false);
+  useEffect(() => setupNotifications(), []);
 
   if (!splashDone) {
     return <SplashScreen onFinish={() => setSplashDone(true)} />;

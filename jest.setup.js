@@ -63,6 +63,12 @@ jest.mock('@react-native-community/netinfo', () => ({
   default: { addEventListener: jest.fn(() => jest.fn()) },
 }));
 
+jest.mock('@react-native-firebase/messaging', () => ({
+  __esModule: true,
+  AuthorizationStatus: { AUTHORIZED: 1, PROVISIONAL: 2 },
+  default: jest.fn(() => ({ requestPermission: jest.fn(async () => 1), getToken: jest.fn(async () => 'test-device-token') })),
+}));
+
 jest.mock('react-native-razorpay', () => ({
   __esModule: true,
   default: { open: jest.fn(async () => ({})) },

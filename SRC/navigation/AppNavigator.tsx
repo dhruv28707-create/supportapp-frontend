@@ -17,6 +17,7 @@ import SettingsScreen from "../screens/Settingsscreen";
 import PolicyScreen from "../screens/Policyscreen";
 import UsageScreen from "../screens/UsageScreen";
 import AgeEligibilityScreen from "../screens/AgeEligibilityScreen";
+import AdminNotifyScreen from "../screens/AdminNotifyScreen";
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -30,6 +31,7 @@ export type RootStackParamList = {
   Settings: { initialPolicyTab?: string } | undefined;
   Usage: undefined;
   AgeVerification: undefined;
+  AdminNotify: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -107,6 +109,7 @@ export default function AppNavigator() {
           <Stack.Screen name="ConversationHistory" component={ConversationHistoryScreen} />
           <Stack.Screen name="Settings" component={SettingsScreen} />
           <Stack.Screen name="Usage" component={UsageScreen} />
+          <Stack.Screen name="AdminNotify" component={AdminNotifyScreen} />
           <Stack.Screen name="Policy" component={PolicyScreen} />
         </>
       ) : effectiveUser ? (
