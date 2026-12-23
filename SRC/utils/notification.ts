@@ -1,4 +1,4 @@
-import { Alert, PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import messaging from '@react-native-firebase/messaging';
 
 // Must match ALL_USERS_TOPIC in the backend.
@@ -14,7 +14,10 @@ export function setupNotifications(): () => void {
     await messaging().subscribeToTopic(TOPIC);
   })().catch(() => {}); // Notifications must never break app start.
 
-  return messaging().onMessage(async ({ notification }) => {
-    if (notification) Alert.alert(notification.title ?? 'SafeSpace', notification.body);
+  // Firebase already posts background messages to the default Android channel.
+  return messaging().onMessage(async ({ notification, messageId }) => {
+    if (notification) NativeModules.SafeSpaceNotifications.show(
+      notification.title ?? 'SafeSpace', notification.body ?? '', messageId ?? String(Date.now()),
+    );
   });
 }

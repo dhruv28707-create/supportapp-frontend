@@ -1,3 +1,5 @@
 <resources>
+    <string name="updates_channel_id" translatable="false">safespace_updates</string>
+    <string name="updates_channel_name">SafeSpace updates and check-ins</string>
     <string name="app_name">supportapp</string>
 </resources>

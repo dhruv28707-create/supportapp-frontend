@@ -66,7 +66,12 @@ jest.mock('@react-native-community/netinfo', () => ({
 jest.mock('@react-native-firebase/messaging', () => ({
   __esModule: true,
   AuthorizationStatus: { AUTHORIZED: 1, PROVISIONAL: 2 },
-  default: jest.fn(() => ({ requestPermission: jest.fn(async () => 1), getToken: jest.fn(async () => 'test-device-token') })),
+  default: jest.fn(() => ({
+    requestPermission: jest.fn(async () => 1),
+    getToken: jest.fn(async () => 'test-device-token'),
+    subscribeToTopic: jest.fn(async () => {}),
+    onMessage: jest.fn(() => jest.fn()),
+  })),
 }));
 
 jest.mock('react-native-razorpay', () => ({
