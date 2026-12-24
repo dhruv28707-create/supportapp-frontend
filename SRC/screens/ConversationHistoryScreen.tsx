@@ -6,8 +6,8 @@ import {
   TouchableOpacity,
   View,
   Alert,
-  ActivityIndicator,
 } from "react-native";
+import { Skeleton } from "../components/LoadingFeedback";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -302,9 +302,7 @@ export default function ConversationHistoryScreen() {
 
       <View style={styles.listWrapper}>
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color={colors.primary} />
-          </View>
+          <Skeleton screen="history" />
         ) : filtered.length === 0 ? (
           <View style={styles.center}>
             <Text style={styles.emptyEmoji}>💬</Text>

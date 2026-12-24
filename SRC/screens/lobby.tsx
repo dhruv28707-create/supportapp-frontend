@@ -7,8 +7,8 @@ import {
   ScrollView,
   Modal,
   Alert,
-  ActivityIndicator,
 } from "react-native";
+import { Skeleton } from "../components/LoadingFeedback";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -259,12 +259,6 @@ export default function LobbyScreen() {
         <Text style={styles.sectionTitle}>Choose Your Companion</Text>
         <Text style={styles.sectionSub}>Who do you want to talk to today?</Text>
 
-        {isChecking && (
-          <View style={styles.checkingRow}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.checkingText}>Getting your companions ready…</Text>
-          </View>
-        )}
         {!isChecking && refreshFailed && accessiblePersonas === null && (
           <TouchableOpacity
             style={styles.checkingRow}
@@ -276,13 +270,13 @@ export default function LobbyScreen() {
         )}
 
         <ScrollView
-          contentContainerStyle={styles.grid}
+          contentContainerStyle={isChecking ? undefined : styles.grid}
           showsVerticalScrollIndicator={false}
         >
 
-          {personalities.map((p) => {
+          {isChecking ? <Skeleton screen="companions" /> : personalities.map((p) => {
             const isSelected = selected === p.id;
-            const isLocked = !isChecking && !unlockedPersonalities.includes(p.id);
+            const isLocked = !unlockedPersonalities.includes(p.id);
             const cardColors = getCardColors(p.id, isSelected);
 
             const cardStyle = { backgroundColor: cardColors.bg, borderColor: cardColors.border };
@@ -296,10 +290,8 @@ export default function LobbyScreen() {
                   cardStyle,
                   isSelected && styles.cardSelected,
                   isLocked && styles.cardLocked,
-                  isChecking && styles.cardChecking,
                 ]}
                 onPress={() => handlePersonalitySelect(p.id)}
-                disabled={isChecking}
                 activeOpacity={0.8}
               >
                 {isLocked && (
@@ -413,7 +405,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   checkingText: { fontSize: 13, color: colors.textMuted },
-  cardChecking: { opacity: 0.45 },
   startButtonDisabled: { opacity: 0.5 },
   safe: { flex: 1, backgroundColor: colors.primary },
   header: {

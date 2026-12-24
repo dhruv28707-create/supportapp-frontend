@@ -6,8 +6,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function emailSession(uid) {
       let config = /databases/$(database)/documents/security/emailOtp;
-      return !exists(config) || get(config).data.mode in ['off', 'preview'] ||
-        (get(config).data.mode == 'required' && verifiedSession(uid));
+      return (exists(config) && get(config).data.get('mode', 'required') == 'preview')
+        || verifiedSession(uid);
     }
 
     function verifiedSession(uid) {

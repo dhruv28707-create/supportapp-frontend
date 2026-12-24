@@ -7,7 +7,6 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  ActivityIndicator,
   Linking,
   Alert,
 } from "react-native";
@@ -24,6 +23,7 @@ import { isCrisisMessage } from "../utils/crisisDetection";
 import { sendChatMessage } from "../api/client";
 import { useCountdown, formatCountdown, useOnlineStatus } from "../hooks/useCountdown";
 import { colors } from "../theme";
+import { Skeleton, ThinkingOrb } from "../components/LoadingFeedback";
 import { isTransientNetworkError } from "../utils/network";
 
 type ChatNavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -364,6 +364,8 @@ export default function ChatScreen() {
   const [composerError, setComposerError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
+  const [replyStarted, setReplyStarted] = useState(false);
+  const [loadedThread, setLoadedThread] = useState<string>();
   const [userProfile, setUserProfile] = useState<any>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [conversationId, setConversationId] = useState<string | undefined>(initialConversationId);
@@ -457,6 +459,8 @@ export default function ChatScreen() {
   }, [initialConversationId, personality, themeKey, religionSubType, isStranger, isRetiredChat]);
 
   const profileUid = auth().currentUser?.uid;
+  const restoringChat = Boolean(profileUid && !isStranger && initialConversationId &&
+    initialConversationId !== loadedThread);
   useEffect(() => {
     if (!profileUid) return;
     let active = true;
@@ -495,8 +499,10 @@ export default function ChatScreen() {
             } as Message;
           });
           if (savedMessages.length) setMessages(savedMessages);
+          setLoadedThread(conversationId);
         },
         (error) => {
+          setLoadedThread(conversationId);
           if (__DEV__) console.log("conversation listener error:", error?.message);
         }
       );
@@ -591,11 +597,14 @@ export default function ChatScreen() {
       : messagesRef.current;
 
     if (!opts?.retry) {
+      // A slow history read must never block someone from starting a turn.
+      if (restoringChat) setLoadedThread(initialConversationId);
       setMessages((prev) => [...prev, userMessage]);
       setInput("");
     }
     // On an internal retry the user bubble stays visible — the turn is being
     // retried, not duplicated, so no message-list edits are made.
+    setReplyStarted(false);
     setLoading(true);
 
     const task = (async () => {
@@ -646,6 +655,7 @@ export default function ChatScreen() {
 
         const result = await sendChatMessage(requestBody, (token) => {
           if (!streamedId) {
+            setReplyStarted(true);
             const id = makeMessageId();
             streamedId = id;
             streamedText = token;
@@ -807,6 +817,7 @@ export default function ChatScreen() {
               console.warn("save ai message error:", writeError.message);
             }
           }
+          setReplyStarted(true);
           setMessages((prev) => {
             if (streamedId && prev.some((m) => m.id === streamedId)) {
               return prev.map((m) => (m.id === streamedId ? aiReply : m));
@@ -1054,21 +1065,17 @@ export default function ChatScreen() {
       <View style={[styles.inner, { marginBottom: keyboardHeight }]}>
         <FlatList
           ref={flatListRef}
-          data={messages}
+          data={restoringChat ? [] : messages}
+          ListEmptyComponent={restoringChat ? <Skeleton screen="chat" /> : null}
           renderItem={renderMessage}
-          contentContainerStyle={styles.chatArea}
+          contentContainerStyle={restoringChat ? undefined : styles.chatArea}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={scrollToEnd}
-          onLayout={scrollToEnd}
+          onContentSizeChange={restoringChat ? undefined : scrollToEnd}
+          onLayout={restoringChat ? undefined : scrollToEnd}
         />
 
-        {loading && (
-          <View style={styles.typingContainer}>
-            <ActivityIndicator size="small" color={theme.sendBtn} />
-            <Text style={[styles.typingText, { color: theme.typingColor }]}>
-              {displayName} is typing...
-            </Text>
-          </View>
+        {loading && !replyStarted && (
+          <ThinkingOrb name={displayName} accent={theme.sendBtn} ink={theme.aiBubbleText} />
         )}
 
         {serviceError?.hit && (
@@ -1291,8 +1298,6 @@ const styles = StyleSheet.create({
   },
   messageText: { fontSize: 15, lineHeight: 22 },
   userText: { color: colors.onPrimary },
-  typingContainer: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 6 },
-  typingText: { marginLeft: 8, fontSize: 13, fontStyle: "italic" },
   retiredNotice: {
     marginHorizontal: 16,
     marginBottom: 6,

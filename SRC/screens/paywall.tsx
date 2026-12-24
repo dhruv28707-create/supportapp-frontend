@@ -15,6 +15,7 @@ import { RootStackParamList } from "../navigation/AppNavigator";
 import { useToken } from "../context/TokenContext";
 import auth from "@react-native-firebase/auth";
 import RazorpayCheckout from "react-native-razorpay";
+import { Skeleton } from "../components/LoadingFeedback";
 import {
   BillingPeriod,
   PaidPlan,
@@ -384,7 +385,7 @@ export default function PaywallScreen() {
         ) : null}
 
         {catalogLoading ? (
-          <ActivityIndicator style={styles.loader} size="large" color={colors.primary} />
+          <Skeleton screen="pricing" />
         ) : catalogError || !catalog ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorText}>{catalogError || "Could not load prices."}</Text>
@@ -559,7 +560,6 @@ const styles = StyleSheet.create({
   headerSpacer: { width: 60 },
 
   content: { padding: 24, paddingBottom: 32, alignItems: "center" },
-  loader: { marginTop: 40 },
 
   heroTitle: { fontSize: 24, fontWeight: "800", color: colors.text, textAlign: "center" },
   heroSub: {
