@@ -33,7 +33,7 @@ export function initializeAttestation() {
   return activation;
 }
 
-async function getAppCheckToken(limited = false): Promise<string | null> {
+export async function getAppCheckToken(limited = false): Promise<string | null> {
   // Only OTP uses replay protection. Never reuse a limited token, even on retry.
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

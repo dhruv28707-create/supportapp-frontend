@@ -32,7 +32,9 @@ export default function EmailCodeScreen({ user, onComplete }: Props) {
       const data = await response.json();
       if (!live.current || auth().currentUser?.uid !== user.uid) return;
       if (!response.ok) {
-        if (response.status === 429) setWait(60);
+        if (response.status === 429) {
+          setWait(Number.isInteger(data.retryAfterSeconds) ? data.retryAfterSeconds : 60);
+        }
         setMessage(data.error || 'Could not verify your email. Please try again.');
         return;
       }

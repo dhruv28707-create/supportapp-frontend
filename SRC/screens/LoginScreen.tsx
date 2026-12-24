@@ -1,3 +1,4 @@
+import { withAuthLimit } from "../services/authAttempts";
 import React, { useState } from "react";
 import {
   Alert,
@@ -40,7 +41,7 @@ export default function LoginScreen() {
     }
     setLoading(true);
     try {
-      await auth().signInWithEmailAndPassword(cleanEmail, password);
+      await withAuthLimit('login', () => auth().signInWithEmailAndPassword(cleanEmail, password), cleanEmail);
     } catch (error: any) {
       Alert.alert("Login Failed", friendlyAuthError(error, "Could not sign you in. Please try again."));
     } finally {
@@ -61,7 +62,7 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      await auth().sendPasswordResetEmail(cleanEmail);
+      await withAuthLimit('reset', () => auth().sendPasswordResetEmail(cleanEmail), cleanEmail);
       Alert.alert(
         "Check your email",
         "If this email has a SafeSpace account, we sent a password-reset link. Open it to choose a new password, then sign in here."
@@ -121,7 +122,7 @@ export default function LoginScreen() {
         return;
       }
       const googleCredential = auth.GoogleAuthProvider.credential(idToken);
-      const userCredential = await auth().signInWithCredential(googleCredential);
+      const userCredential = await withAuthLimit('login', () => auth().signInWithCredential(googleCredential));
       const uid = userCredential.user.uid;
 
       // Login must never create an account. If Firebase just created this Auth

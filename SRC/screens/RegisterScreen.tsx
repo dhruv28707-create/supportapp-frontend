@@ -1,3 +1,4 @@
+import { withAuthLimit } from "../services/authAttempts";
 import { contactSupport, useSupportEmail } from "../services/support";
 import React, { useState, useRef } from "react";
 import {
@@ -108,7 +109,7 @@ export function RegistrationForm({ onResume }: { onResume?: () => void }) {
       if (!onResume) {
         holdAuthGate();
         gateHeld = true;
-        const credential = await auth().createUserWithEmailAndPassword(cleanEmail, password);
+        const credential = await withAuthLimit('register', () => auth().createUserWithEmailAndPassword(cleanEmail, password), cleanEmail);
         uid = credential.user.uid;
       }
       if (!uid) throw new Error("Please sign in again.");
@@ -158,7 +159,7 @@ export function RegistrationForm({ onResume }: { onResume?: () => void }) {
         return;
       }
       const googleCredential = auth.GoogleAuthProvider.credential(idToken);
-      const userCredential = await auth().signInWithCredential(googleCredential);
+      const userCredential = await withAuthLimit('register', () => auth().signInWithCredential(googleCredential));
       const uid = userCredential.user.uid;
       deferProfile(uid, adultDateOfBirth);
     } catch (error: any) {
