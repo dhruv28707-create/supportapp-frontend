@@ -19,7 +19,8 @@ export default function AdminNotifyScreen() {
         method: 'POST',
         body: JSON.stringify({ title, body }),
       });
-      if (!res.ok) throw new Error(`Server replied ${res.status}`);
+      if (res.status === 429) throw new Error('Broadcast limit reached. Please wait a minute.');
+      if (!res.ok) throw new Error('Could not send the notification. Please try again.');
       setTitle('');
       setBody('');
       Alert.alert('Sent', 'Your notification is on its way to all users.');

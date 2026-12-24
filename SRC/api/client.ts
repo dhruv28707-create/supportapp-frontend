@@ -93,6 +93,9 @@ export async function apiFetch(
   options: RequestInit = {},
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<Response> {
+  if (!path.startsWith('/api/') || path.includes('\\')) {
+    throw new Error('Invalid backend path');
+  }
   const user = auth().currentUser;
   if (!user) {
     throw new ApiError(401, 'Not authenticated');

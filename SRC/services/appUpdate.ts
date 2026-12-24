@@ -33,8 +33,15 @@ export async function checkForUpdate(): Promise<UpdateStatus | null> {
     const min = Number(cfg?.minVersionCode) || 0;
     const latest = Number(cfg?.latestVersionCode) || 0;
     const storeUrl: unknown = Platform.OS === 'ios' ? cfg?.storeUrls?.ios : cfg?.storeUrls?.android;
-    // Without a store link there is nowhere to send the user — never dead-end them.
-    if (typeof storeUrl !== 'string' || storeUrl.length === 0) return null;
+    // A remote update prompt may only open an official store over HTTPS.
+    const storePrefix = Platform.OS === 'ios'
+      ? 'https://apps.apple.com/'
+      : 'https://play.google.com/store/apps/details?';
+    if (typeof storeUrl !== 'string' || !storeUrl.startsWith(storePrefix)) return null;
+    if (Platform.OS === 'android' &&
+        storeUrl.slice(storePrefix.length).split('&').filter(p => p.startsWith('id=')).join() !== 'id=com.supportapp') {
+      return null;
+    }
 
     const required = min > 0 && installed < min;
     const available = latest > 0 && installed < latest;

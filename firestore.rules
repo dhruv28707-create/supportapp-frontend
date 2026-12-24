@@ -1,102 +1,48 @@
 rules_version = '2';
 
+// Deploy from supportapp-backend. Keep both projects' copies identical.
+// The Admin SDK manages roles, eligibility, billing and account deletion.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
     }
 
-    function isOwner(uid) {
-      return signedIn() && request.auth.uid == uid;
+    function adultOwner(uid) {
+      return owner(uid) &&
+        get(/databases/$(database)/documents/accountEligibility/$(uid)).data.adult == true;
     }
 
-    // Admin access is granted only through the `admin` custom claim, which is
-    // set server-side via `auth.setCustomUserClaims(uid, { admin: true })`.
-    function isAdmin() {
-      return signedIn() && request.auth.token.admin == true;
-    }
-
-    function isValidUserTier() {
-      return request.resource.data.tier in ['free', 'pro', 'ultimate', 'developer'];
-    }
-
-    function isValidUserRole() {
-      return !('role' in request.resource.data)
-        || request.resource.data.role in ['user', 'developer', 'owner'];
-    }
-
-    function normalUserCannotSelfPromote() {
-      return request.resource.data.tier in ['free', 'pro', 'ultimate']
-        && request.resource.data.role != 'developer'
-        && request.resource.data.role != 'owner'
-        && request.resource.data.isDeveloper != true;
-    }
-
-    function normalUserKeepsProtectedFields() {
-      // Missing keys on either side must not throw — treat absent == absent.
-      // `tier` is always present (enforced by isValidUserTier), the rest are optional.
-      return request.resource.data.tier == resource.data.tier
-        && (
-          !('role' in request.resource.data) || !('role' in resource.data)
-          || request.resource.data.role == resource.data.role
-        )
-        && (
-          !('isDeveloper' in request.resource.data) || !('isDeveloper' in resource.data)
-          || request.resource.data.isDeveloper == resource.data.isDeveloper
-        )
-        && (
-          !('premium' in request.resource.data) || !('premium' in resource.data)
-          || request.resource.data.premium == resource.data.premium
-        );
+    function profileFields() {
+      return ['firstName', 'lastName', 'gender', 'emergencyContact'];
     }
 
     match /users/{uid} {
-      allow read: if isOwner(uid) || isAdmin();
-
-      allow create: if isAdmin()
-        || (
-          isOwner(uid)
-          && isValidUserTier()
-          && isValidUserRole()
-          && normalUserCannotSelfPromote()
-          && request.resource.data.tier == 'free'
-        );
-
-      allow update: if isAdmin()
-        || (
-          isOwner(uid)
-          && isValidUserTier()
-          && isValidUserRole()
-          && normalUserCannotSelfPromote()
-          && normalUserKeepsProtectedFields()
-        );
-
-      allow delete: if isAdmin();
-
-      match /chatHistory/{chatId}/messages/{messageId} {
-        allow read, write: if isOwner(uid) || isAdmin();
-      }
+      allow get: if owner(uid);
+      // Registration creates a profile before the app asks for a date of birth.
+      allow create: if owner(uid)
+        && request.resource.data.tier == 'free'
+        && request.resource.data.keys().hasOnly(profileFields().concat(
+          ['email', 'tier', 'createdAt', 'agreedToTermsAt']));
+      allow update: if owner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields());
 
       match /conversations/{conversationId} {
-        allow read, write: if isOwner(uid) || isAdmin();
+        allow read, write: if adultOwner(uid);
 
         match /messages/{messageId} {
-          allow read, write: if isOwner(uid) || isAdmin();
+          allow read, write: if adultOwner(uid);
         }
       }
     }
 
-    match /sessions/{uid} {
-      allow read, write: if isOwner(uid) || isAdmin();
-    }
-
     match /payments/{orderId} {
-      allow read: if isAdmin() || (signedIn() && resource != null && resource.data.uid == request.auth.uid);
-      allow write: if isAdmin();
+      allow get: if owner(resource.data.uid);
     }
 
+    // No direct access to subscription, eligibility, trial, rate-limit or log data.
     match /{document=**} {
-      allow read, write: if isAdmin();
+      allow read, write: if false;
     }
   }
 }
