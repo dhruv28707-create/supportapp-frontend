@@ -4,11 +4,14 @@ import { Platform, Text, View, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import AppNavigator from "./SRC/navigation/AppNavigator";
-import { TokenProvider } from "./SRC/context/TokenContext";
+import { initializeAttestation } from "./SRC/api/client";
 import SplashScreen from "./SRC/screens/SplashScreen";
 import UpdatePrompt from "./SRC/components/UpdatePrompt";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
-import { GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from "./SRC/constants";
+import { SupportContext } from "./SRC/services/support";
+import { SUPPORT_EMAIL, GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from "./SRC/constants";
+
+void initializeAttestation().catch(() => {});
 
 GoogleSignin.configure({
   webClientId: GOOGLE_WEB_CLIENT_ID,
@@ -60,20 +63,21 @@ class ErrorBoundary extends React.Component<
 }
 
 export default function App() {
+  const [supportEmail, setSupportEmail] = useState(SUPPORT_EMAIL);
   const [splashDone, setSplashDone] = useState(false);
   useEffect(() => setupNotifications(), []);
 
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
-        {splashDone && <UpdatePrompt />}
-        <TokenProvider>
+        {splashDone && <UpdatePrompt onSupportEmail={setSupportEmail} />}
+        <SupportContext.Provider value={supportEmail}>
           <NavigationContainer>
             <AppNavigator
               splash={splashDone ? null : <SplashScreen onFinish={() => setSplashDone(true)} />}
             />
           </NavigationContainer>
-        </TokenProvider>
+        </SupportContext.Provider>
       </SafeAreaProvider>
     </ErrorBoundary>
   );

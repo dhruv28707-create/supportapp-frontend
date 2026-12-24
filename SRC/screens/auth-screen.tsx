@@ -1,3 +1,4 @@
+import { contactSupport, useSupportEmail } from "../services/support";
 import React from "react";
 import {
   View,
@@ -5,30 +6,23 @@ import {
   StyleSheet,
   TouchableOpacity,
   Alert,
-  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
-import { SUPPORT_EMAIL } from "../constants";
 import { colors } from "../theme";
 
 export default function AuthScreen() {
+  const supportEmail = useSupportEmail();
   const navigation = useNavigation<any>();
 
   const handleCreateAccount = () => {
     Alert.alert(
       "Your Privacy Matters",
-      "Your conversations on SafeSpace are completely private and will never be shared with us or with third parties.\n\nOur AI processes your messages to respond to you. Conversations are processed automatically, and authorized administrators may access them only for support, security, or legal compliance.\n\nIf you ever feel your privacy has been violated, reach out to us immediately:\n\n " + SUPPORT_EMAIL,
+      "Your conversations on SafeSpace are completely private and will never be shared with us or with third parties.\n\nOur AI processes your messages to respond to you. Conversations are processed automatically, and authorized administrators may access them only for support, security, or legal compliance.\n\nIf you ever feel your privacy has been violated, reach out to us immediately:\n\n " + supportEmail,
       [
         {
           text: "Contact Us",
-          onPress: async () => {
-            const url = `mailto:${SUPPORT_EMAIL}`;
-            try {
-              const supported = await Linking.canOpenURL(url);
-              if (supported) await Linking.openURL(url);
-            } catch {}
-          },
+          onPress: () => contactSupport(supportEmail),
         },
         {
           text: "I Understand →",

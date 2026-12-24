@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import DeviceInfo from 'react-native-device-info';
+import { isSupportEmail } from './support';
 import { BACKEND_URL } from '../constants';
 
 export interface UpdateStatus {
@@ -19,17 +20,19 @@ const CONFIG_TIMEOUT_MS = 5_000;
  * old. Fails OPEN: on any error, timeout, missing store link or unreadable
  * build number it returns null and the app simply carries on.
  */
-export async function checkForUpdate(): Promise<UpdateStatus | null> {
+export async function checkForUpdate(onSupportEmail?: (email: string) => void): Promise<UpdateStatus | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CONFIG_TIMEOUT_MS);
   try {
     const installed = Number(DeviceInfo.getBuildNumber());
-    if (!Number.isFinite(installed) || installed <= 0) return null;
+
 
     const res = await fetch(`${BACKEND_URL}/api/app-config`, { signal: controller.signal });
     if (!res.ok) return null;
     const cfg: any = await res.json();
 
+    if (isSupportEmail(cfg?.supportEmail)) onSupportEmail?.(cfg.supportEmail);
+    if (!Number.isFinite(installed) || installed <= 0) return null;
     const min = Number(cfg?.minVersionCode) || 0;
     const latest = Number(cfg?.latestVersionCode) || 0;
     const storeUrl: unknown = Platform.OS === 'ios' ? cfg?.storeUrls?.ios : cfg?.storeUrls?.android;

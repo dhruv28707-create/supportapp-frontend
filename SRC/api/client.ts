@@ -14,74 +14,38 @@ export class ApiError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-/**
- * App Check guardrails (§C).
- *
- * activate() picks the platform default providers: PlayIntegrity in release
- * builds / Debug provider in debuggable builds on Android, DeviceCheck on
- * iOS. Every failure path is swallowed — App Check is not enforced
- * missing-token server-side yet, so the header is best-effort and must never
- * break a request. The whole activation + token fetch is therefore raced
- * against a short timeout that resolves null, and a CACHED token is used
- * (getToken(false)) so a provider that hangs (e.g. an unregistered Play
- * Integrity / debug token) can never stall the actual network call.
- */
-const APP_CHECK_TIMEOUT_MS = 3_000;
+let activation: Promise<void> | undefined;
 
-// After a failed or timed-out token fetch, skip App Check for this long.
-const APP_CHECK_COOLDOWN_MS = 2 * 60 * 1000;
-let appCheckSkipUntil = 0;
-
-let appCheckActivated = false;
-// Memoized activation, so a hanging or failing activate() is attempted once
-// instead of being re-started by every request.
-let appCheckActivation: Promise<void> | null = null;
-
-function activateAppCheckOnce(): Promise<void> {
-  if (!appCheckActivation) {
-    // The namespaced activate() takes a firebase-js-sdk compat string but
-    // ignores it and installs the platform defaults (PlayIntegrity /
-    // Debug on Android, DeviceCheck on iOS).
-    appCheckActivation = appCheck()
-      .activate('default', true)
-      .then(() => {
-        appCheckActivated = true;
+export function initializeAttestation() {
+  if (!activation) {
+    activation = Promise.resolve().then(() => {
+      const provider = appCheck().newReactNativeFirebaseAppCheckProvider();
+      provider.configure({
+        android: { provider: __DEV__ ? 'debug' : 'playIntegrity' },
+        apple: { provider: __DEV__ ? 'debug' : 'deviceCheck' },
       });
+      return appCheck().initializeAppCheck({ provider, isTokenAutoRefreshEnabled: true });
+    }).catch(error => {
+      activation = undefined;
+      throw error;
+    });
   }
-  return appCheckActivation;
+  return activation;
 }
 
-async function fetchAppCheckToken(): Promise<string | null> {
-  if (!appCheckActivated) {
-    await activateAppCheckOnce();
-  }
-  const { token } = await appCheck().getToken(false);
-  return typeof token === 'string' && token.length > 0 ? token : null;
-}
-
-/**
- * Best-effort App Check token: never throws and never waits longer than
- * APP_CHECK_TIMEOUT_MS. On timeout or failure it resolves null and the caller
- * simply omits the header.
- */
-async function getAppCheckToken(): Promise<string | null> {
-  // A provider that just failed or hung is not asked again straight away.
-  // Without this every request waited the full APP_CHECK_TIMEOUT_MS for a
-  // token that was never coming, which adds seconds to each call (the plan
-  // read at app start included).
-  if (Date.now() < appCheckSkipUntil) return null;
+async function getAppCheckToken(limited = false): Promise<string | null> {
+  // Only OTP uses replay protection. Never reuse a limited token, even on retry.
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), APP_CHECK_TIMEOUT_MS);
-  });
   try {
-    const token = await Promise.race([fetchAppCheckToken(), timeout]);
-    if (!token) {
-      appCheckSkipUntil = Date.now() + APP_CHECK_COOLDOWN_MS;
-    }
-    return token;
+    const fetchToken = initializeAttestation().then(async () => {
+      const result = limited ? await appCheck().getLimitedUseToken() : await appCheck().getToken(false);
+      return result.token;
+    });
+    return await Promise.race([fetchToken, new Promise<null>(resolve => {
+      timer = setTimeout(() => resolve(null), limited ? 12000 : 3000);
+    })]);
   } catch {
-    appCheckSkipUntil = Date.now() + APP_CHECK_COOLDOWN_MS;
+    // The server decides whether missing attestation is allowed during rollout.
     return null;
   } finally {
     if (timer) clearTimeout(timer);
@@ -110,7 +74,7 @@ export async function apiFetch(
 
     // App Check resolves first, on its own short budget, so token latency can
     // never start — let alone trip — the request timeout below.
-    const appCheckToken = await getAppCheckToken();
+    const appCheckToken = await getAppCheckToken(path === '/api/auth/otp');
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);

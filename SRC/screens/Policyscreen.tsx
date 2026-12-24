@@ -1,3 +1,4 @@
+import { contactSupport, useSupportEmail } from "../services/support";
 import React, { useState } from "react";
 import {
   ScrollView,
@@ -50,7 +51,7 @@ const POLICIES: Record<string, { title: string; sections: { heading: string; bod
     sections: [
       { heading: "Effective Date", body: "This Privacy Policy is effective as of the date of your first use of SafeSpace." },
       { heading: "1. Introduction", body: "SafeSpace is committed to protecting your privacy. This Privacy Policy explains how we collect, use, and safeguard your information.\n\nBy using the app, you agree to the terms outlined in this Privacy Policy." },
-      { heading: "2. Information We Collect", body: "a. Account Information\nWe collect your email address via authentication, handled using Firebase. We also collect your date of birth only to confirm that you are 18 or older; it is stored securely and erased when you delete your account.\n\nb. Usage Data\nWe may collect limited technical data such as:\n• Device type\n• App performance logs\n• Error reports\n\nc. Conversations\nConversations are stored securely and are used only to power your in-app chat history. They are never sold or shared with third parties. Conversations are processed automatically; authorized administrators may access them only for support, security, or legal compliance. You can delete any conversation at any time from the Conversation History screen. To delete your account and all associated data, contact us at emotionalsupapp1912@gmail.com." },
+      { heading: "2. Information We Collect", body: "a. Account Information\nWe collect your email address via authentication, handled using Firebase. We also collect your date of birth only to confirm that you are 18 or older; it is stored securely and erased when you delete your account.\n\nb. Usage Data\nWe may collect limited technical data such as:\n• Device type\n• App performance logs\n• Error reports\n\nc. Conversations\nConversations are stored securely and are used only to power your in-app chat history. They are never sold or shared with third parties. Conversations are processed automatically; authorized administrators may access them only for support, security, or legal compliance. You can delete any conversation at any time from the Conversation History screen. To delete your account and all associated data, contact us at {supportEmail}." },
       { heading: "3. How We Use Your Information", body: "We use collected data to:\n• Provide and maintain the service\n• Authenticate users\n• Improve performance and fix bugs\n• Ensure security and prevent misuse\n\nWe do NOT:\n• Sell your data\n• Share personal data with advertisers\n• Use conversations for training or analysis" },
       { heading: "4. Payments", body: "All payments are securely processed through Razorpay.\n\n• We do not store your card or payment details.\n• Payment data is handled directly by the payment provider." },
       { heading: "5. Data Sharing", body: "We do not sell or rent your personal data.\n\nWe may share limited data only:\n• With service providers (e.g., Firebase) for app functionality\n• If required by law or legal process" },
@@ -60,7 +61,7 @@ const POLICIES: Record<string, { title: string; sections: { heading: string; bod
       { heading: "9. Children's Privacy", body: "Minimum age: 15 years. Users under 18 must have parental or guardian consent.\n\nWe do not knowingly collect data from users without required consent." },
       { heading: "10. Third-Party Services", body: "SafeSpace relies on:\n• Firebase (authentication & backend)\n• Razorpay (payments)\n\nThese services have their own privacy policies." },
       { heading: "11. Changes to This Policy", body: "We may update this Privacy Policy at any time. Continued use of the app means you accept the updated policy." },
-      { heading: "12. Contact Information", body: "For any questions or concerns:\n📧 emotionalsupapp1912@gmail.com" },
+      { heading: "12. Contact Information", body: "For any questions or concerns:\n📧 {supportEmail}" },
     ],
   },
   payment: {
@@ -77,7 +78,7 @@ const POLICIES: Record<string, { title: string; sections: { heading: string; bod
       { heading: "8. Failed Transactions", body: "If a payment fails:\n• Your subscription may be paused or downgraded.\n• You may be required to update payment details." },
       { heading: "9. Abuse & Fraud", body: "We reserve the right to:\n• Suspend accounts involved in fraudulent activity\n• Deny refunds in cases of abuse or policy violation" },
       { heading: "10. Taxes", body: "All prices are listed in INR (₹). Applicable taxes may be added at checkout as per Indian regulations." },
-      { heading: "11. Contact for Billing Issues", body: "For payment-related queries or refund requests:\n📧 emotionalsupapp1912@gmail.com" },
+      { heading: "11. Contact for Billing Issues", body: "For payment-related queries or refund requests:\n📧 {supportEmail}" },
     ],
   },
   refund: {
@@ -92,13 +93,14 @@ const POLICIES: Record<string, { title: string; sections: { heading: string; bod
       { heading: "6. Subscription Cancellation", body: "• Users can cancel their subscription at any time.\n• Cancellation prevents future billing only.\n• No refunds for the remaining subscription period." },
       { heading: "7. Abuse & Misuse", body: "We reserve the right to deny refund requests if there is evidence of abuse, fraud, or repeated exploitation of the policy." },
       { heading: "8. Chargebacks", body: "If a user initiates a chargeback without contacting support first:\n• The account may be suspended or permanently banned.\n• Future access to SafeSpace may be restricted." },
-      { heading: "9. How to Request a Refund", body: "Open Settings → Usage and tap the refund button next to your purchase. The button is only shown for purchases made in the last 24 hours.\n\nIf it does not appear or something goes wrong, contact us at:\n📧 emotionalsupapp1912@gmail.com\n\nInclude:\n• Registered email address\n• Proof of payment" },
+      { heading: "9. How to Request a Refund", body: "Open Settings → Usage and tap the refund button next to your purchase. The button is only shown for purchases made in the last 24 hours.\n\nIf it does not appear or something goes wrong, contact us at:\n📧 {supportEmail}\n\nInclude:\n• Registered email address\n• Proof of payment" },
       { heading: "10. Policy Updates", body: "We reserve the right to modify this Refund Policy at any time. Continued use of the app indicates acceptance of updated terms." },
     ],
   },
 };
 
 export default function PolicyScreen() {
+  const supportEmail = useSupportEmail();
   const navigation = useNavigation<PolicyNavProp>();
   const route = useRoute<any>();
   const rawTab = route.params?.tab;
@@ -140,14 +142,14 @@ export default function PolicyScreen() {
         {policy.sections.map((section, i) => (
           <View key={i} style={styles.section}>
             <Text style={styles.sectionHeading}>{section.heading}</Text>
-            <Text style={styles.sectionBody}>{section.body}</Text>
+            <Text style={styles.sectionBody}>{section.body.replace("{supportEmail}", supportEmail)}</Text>
           </View>
         ))}
 
         <View style={styles.contactBox}>
           <Text style={styles.contactText}>
             Questions? Reach us at{"\n"}
-            <Text style={styles.contactEmail}>emotionalsupapp1912@gmail.com</Text>
+            <Text accessibilityRole="link" onPress={() => contactSupport(supportEmail)} style={styles.contactEmail}>{supportEmail}</Text>
           </Text>
         </View>
       </ScrollView>

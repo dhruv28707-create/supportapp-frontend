@@ -1,4 +1,5 @@
-import { Platform } from 'react-native';
+import { contactSupport } from '../SRC/services/support';
+import { Linking, Platform } from 'react-native';
 import auth from '@react-native-firebase/auth';
 import { isAdminUser } from '../SRC/utils/admin';
 import { apiFetch } from '../SRC/api/client';
@@ -36,4 +37,18 @@ test('Android updates must point to the SafeSpace Play Store listing', async () 
     if (android === store) expect(result?.storeUrl).toBe(store);
     else expect(result).toBeNull();
   }
+});
+
+test('support config works without a store update and opens only a clean draft', async () => {
+  const update = jest.fn();
+  const response = (supportEmail: string) => ({ ok: true, json: async () => ({ supportEmail }) } as Response);
+  jest.spyOn(global, 'fetch').mockResolvedValueOnce(response('care@example.org'))
+    .mockResolvedValueOnce(response('care@example.org?cc=someone@example.org'));
+  expect(await checkForUpdate(update)).toBeNull();
+  await checkForUpdate(update);
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledWith('care@example.org');
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  await contactSupport('care@example.org');
+  expect(open).toHaveBeenCalledWith('mailto:care@example.org?subject=SafeSpace%20support');
 });

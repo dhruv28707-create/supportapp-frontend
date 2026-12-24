@@ -24,7 +24,9 @@ jest.mock('@react-native-firebase/auth', () => {
 });
 
 jest.mock('@react-native-firebase/app-check', () => () => ({
-  activate: jest.fn(async () => {}),
+  newReactNativeFirebaseAppCheckProvider: () => ({ configure: jest.fn() }),
+  initializeAppCheck: jest.fn(async () => {}),
+  getLimitedUseToken: jest.fn(async () => ({ token: 'limited-app-check' })),
   getToken: jest.fn(async () => ({ token: 'test-app-check' })),
 }));
 

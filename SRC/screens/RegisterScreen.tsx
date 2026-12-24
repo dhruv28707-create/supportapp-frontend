@@ -1,3 +1,4 @@
+import { contactSupport, useSupportEmail } from "../services/support";
 import React, { useState, useRef } from "react";
 import {
   Alert,
@@ -7,23 +8,25 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import auth from "@react-native-firebase/auth";
-import firestore from "@react-native-firebase/firestore";
+import { deferProfile, finishSignIn } from "../services/finishSignIn";
 import { GoogleSignin, statusCodes } from "@react-native-google-signin/google-signin";
 import { useNavigation } from "@react-navigation/native";
-import { SUPPORT_EMAIL } from "../constants";
 import { colors, radius, spacing, shadow, typography } from "../theme";
 import { normalizeEmail, isValidEmail, extractGoogleIdToken, friendlyAuthError } from "../utils/auth";
 import { PASSWORD_RULES, failedPasswordRules } from "../utils/password";
 import { assessDateOfBirth, DateOfBirthError, UnderageError, UNDERAGE_MESSAGE } from "../utils/age";
-import { recordAdultAge } from "../services/ageEligibilityApi";
 import { holdAuthGate, releaseAuthGate } from "../utils/authGate";
 import DateOfBirthPicker, { formatDateOfBirth } from "../components/DateOfBirthPicker";
 
 export default function RegisterScreen() {
+  return <RegistrationForm />;
+}
+
+export function RegistrationForm({ onResume }: { onResume?: () => void }) {
+  const supportEmail = useSupportEmail();
   const nav = useNavigation<any>();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -56,9 +59,9 @@ export default function RegisterScreen() {
     contactHintShown.current = true;
     Alert.alert(
       "Your Number is Safe",
-      "Your emergency contact number is stored securely and will NEVER be misused, shared, or contacted by us without your consent.\n\nIt is only shown to you during a crisis moment inside the app — nothing else.\n\nIf you ever find this violated, email us immediately with proof:\n\n" + SUPPORT_EMAIL,
+      "Your emergency contact number is stored securely and will NEVER be misused, shared, or contacted by us without your consent.\n\nIt is only shown to you during a crisis moment inside the app — nothing else.\n\nIf you ever find this violated, email us immediately with proof:\n\n" + supportEmail,
       [
-        { text: "Contact Us", onPress: () => Linking.openURL(`mailto:${SUPPORT_EMAIL}`) },
+        { text: "Contact Us", onPress: () => contactSupport(supportEmail) },
         { text: "Got It", style: "default" },
       ]
     );
@@ -66,18 +69,18 @@ export default function RegisterScreen() {
 
   const handleRegister = async () => {
     const cleanEmail = normalizeEmail(email);
-    if (!firstName.trim() || !lastName.trim() || !cleanEmail || !password || !gender || !dateOfBirth) {
+    if (!firstName.trim() || !lastName.trim() || (!onResume && (!cleanEmail || !password)) || !gender || !dateOfBirth) {
       Alert.alert("Missing Fields", "Please fill all required fields.");
       return;
     }
     const adultDateOfBirth = getAdultDateOfBirth();
     if (!adultDateOfBirth) return;
-    if (!isValidEmail(cleanEmail)) {
+    if (!onResume && !isValidEmail(cleanEmail)) {
       Alert.alert("Invalid Email", "That email address looks invalid. Please check it and try again.");
       return;
     }
     const failedRules = failedPasswordRules(password);
-    if (failedRules.length) {
+    if (!onResume && failedRules.length) {
       Alert.alert("Weak Password", "Password needs:\n• " + failedRules.join("\n• "));
       return;
     }
@@ -101,22 +104,24 @@ export default function RegisterScreen() {
     setLoading(true);
     let gateHeld = false;
     try {
-      holdAuthGate();
-      gateHeld = true;
-      const userCredential = await auth().createUserWithEmailAndPassword(cleanEmail, password);
-      const uid = userCredential.user.uid;
-      await recordAdultAge(adultDateOfBirth);
-
-      await firestore().collection("users").doc(uid).set({
+      let uid = auth().currentUser?.uid;
+      if (!onResume) {
+        holdAuthGate();
+        gateHeld = true;
+        const credential = await auth().createUserWithEmailAndPassword(cleanEmail, password);
+        uid = credential.user.uid;
+      }
+      if (!uid) throw new Error("Please sign in again.");
+      deferProfile(uid, adultDateOfBirth, {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         gender,
-        email: cleanEmail,
         emergencyContact: digitsOnly || null,
-        tier: "free",
-        createdAt: firestore.FieldValue.serverTimestamp(),
-        agreedToTermsAt: firestore.FieldValue.serverTimestamp(),
       });
+      if (onResume) {
+        await finishSignIn(uid);
+        onResume();
+      }
     } catch (error: any) {
       Alert.alert("Registration Failed", friendlyAuthError(error, "Could not create your account. Please try again."));
     } finally {
@@ -155,23 +160,7 @@ export default function RegisterScreen() {
       const googleCredential = auth.GoogleAuthProvider.credential(idToken);
       const userCredential = await auth().signInWithCredential(googleCredential);
       const uid = userCredential.user.uid;
-      await recordAdultAge(adultDateOfBirth);
-
-      const userDoc = await firestore().collection("users").doc(uid).get();
-      if (!userDoc.exists()) {
-        const displayName = userCredential.user.displayName || "";
-        const nameParts = displayName.split(" ");
-        await firestore().collection("users").doc(uid).set({
-          firstName: nameParts[0] || "",
-          lastName: nameParts.slice(1).join(" ") || "",
-          gender: "",
-          email: userCredential.user.email || "",
-          emergencyContact: null,
-          tier: "free",
-          createdAt: firestore.FieldValue.serverTimestamp(),
-          agreedToTermsAt: firestore.FieldValue.serverTimestamp(),
-        });
-      }
+      deferProfile(uid, adultDateOfBirth);
     } catch (error: any) {
       if (error.code === statusCodes.SIGN_IN_CANCELLED) {
         // user cancelled, do nothing
@@ -197,7 +186,7 @@ export default function RegisterScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.welcomeText}>Create Account</Text>
+        <Text style={styles.welcomeText}>{onResume ? "Finish registration" : "Create Account"}</Text>
         <Text style={styles.welcomeSub}>Tell us a little about yourself</Text>
 
         <View style={styles.inputGroup}>
@@ -240,6 +229,7 @@ export default function RegisterScreen() {
           </View>
         </View>
 
+        {!onResume && <>
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>Email *</Text>
           <TextInput
@@ -274,6 +264,7 @@ export default function RegisterScreen() {
             ))}
         </View>
 
+        </>}
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>Date of Birth *</Text>
           <DateOfBirthPicker value={dateOfBirth} onChange={setDateOfBirth} />
@@ -337,10 +328,15 @@ export default function RegisterScreen() {
           activeOpacity={0.85}
         >
           <Text style={styles.primaryButtonText}>
-            {loading ? "Creating Account..." : "Create Account"}
+            {loading ? "Saving..." : onResume ? "Finish registration" : "Create Account"}
           </Text>
         </TouchableOpacity>
 
+        {onResume ? (
+          <TouchableOpacity disabled={loading} onPress={() => auth().signOut()}>
+            <Text style={styles.bottomLink}>Sign out</Text>
+          </TouchableOpacity>
+        ) : <>
         <View style={styles.divider}>
           <View style={styles.dividerLine} />
           <Text style={styles.dividerText}>or</Text>
@@ -363,6 +359,7 @@ export default function RegisterScreen() {
             <Text style={styles.bottomLink}>Sign In</Text>
           </TouchableOpacity>
         </View>
+        </>}
       </ScrollView>
     </SafeAreaView>
   );

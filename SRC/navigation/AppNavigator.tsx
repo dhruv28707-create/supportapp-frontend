@@ -6,9 +6,12 @@ import { colors } from "../theme";
 import { isAuthGateHeld, subscribeAuthGate } from "../utils/authGate";
 import { hasRecordedAdultAge } from "../services/ageEligibilityApi";
 
+import EmailCodeScreen from "../screens/EmailCodeScreen";
+import { TokenProvider } from "../context/TokenContext";
 import AuthScreen from "../screens/auth-screen";
 import LoginScreen from "../screens/LoginScreen";
-import RegisterScreen from "../screens/RegisterScreen";
+import firestore from "@react-native-firebase/firestore";
+import RegisterScreen, { RegistrationForm } from "../screens/RegisterScreen";
 import Lobby from "../screens/lobby";
 import Chat from "../screens/chat";
 import PaywallScreen from "../screens/paywall";
@@ -50,12 +53,17 @@ export default function AppNavigator({ splash }: { splash: React.ReactElement | 
   // While LoginScreen is still verifying a Google account, stay on the guest
   // stack even though Firebase already has a session.
   const [gateHeld, setGateHeld] = useState(isAuthGateHeld());
+  const [verified, setVerified] = useState(false);
+  const [resumeSignup, setResumeSignup] = useState(false);
   const [ageEligible, setAgeEligible] = useState<boolean | null>(null);
 
   useEffect(() => subscribeAuthGate(() => setGateHeld(isAuthGateHeld())), []);
 
   useEffect(() => {
     const unsubscribe = auth().onAuthStateChanged((currentUser) => {
+      setVerified(false);
+      setResumeSignup(false);
+      setAgeEligible(null);
       setUser(currentUser);
       setLoading(false);
     });
@@ -64,22 +72,34 @@ export default function AppNavigator({ splash }: { splash: React.ReactElement | 
   }, []);
 
   useEffect(() => {
-    if (!user || gateHeld) {
+    if (!user || gateHeld || !verified) {
       setAgeEligible(null);
       return;
     }
     let active = true;
     hasRecordedAdultAge()
-      .then((eligible) => active && setAgeEligible(eligible))
+      .then(async eligible => {
+        if (!active) return;
+        // A terminated signup may leave only the Firebase identity. Collect the
+        // missing details again without requesting or storing another password.
+        if (!eligible) {
+          const profile = await firestore().collection('users').doc(user.uid).get({ source: 'server' });
+          if (active) setResumeSignup(!profile.exists());
+        }
+        if (active) setAgeEligible(eligible);
+      })
       .catch(() => active && setAgeEligible(false));
     return () => {
       active = false;
     };
-  }, [user, gateHeld]);
+  }, [user, gateHeld, verified]);
 
   // Check the session and age during the animation, before exposing any routes.
   if (splash) return splash;
   const effectiveUser = gateHeld ? null : user;
+  if (effectiveUser && !verified) {
+    return <EmailCodeScreen key={effectiveUser.uid} user={effectiveUser} onComplete={() => setVerified(true)} />;
+  }
   if (loading || (effectiveUser && ageEligible === null)) {
     return (
       <View style={styles.loading}>
@@ -88,7 +108,7 @@ export default function AppNavigator({ splash }: { splash: React.ReactElement | 
     );
   }
 
-  return (
+  const stack = (
     // Key forces a full nav-state reset on sign-in/out. Without this, routes
     // that exist in both stacks (Policy) are preserved across the auth flip,
     // so logging out from Settings could leave you stranded on Policy
@@ -106,9 +126,14 @@ export default function AppNavigator({ splash }: { splash: React.ReactElement | 
           <Stack.Screen name="Policy" component={PolicyScreen} />
         </>
       ) : effectiveUser ? (
-        <Stack.Screen name="AgeVerification">
-          {() => <AgeEligibilityScreen onVerified={() => setAgeEligible(true)} />}
-        </Stack.Screen>
+        <>
+          <Stack.Screen name="AgeVerification">
+            {() => resumeSignup
+              ? <RegistrationForm onResume={() => setAgeEligible(true)} />
+              : <AgeEligibilityScreen onVerified={() => setAgeEligible(true)} />}
+          </Stack.Screen>
+          <Stack.Screen name="Policy" component={PolicyScreen} />
+        </>
       ) : (
         <>
           <Stack.Screen name="Auth" component={AuthScreen} />
@@ -122,4 +147,5 @@ export default function AppNavigator({ splash }: { splash: React.ReactElement | 
       )}
     </Stack.Navigator>
   );
+  return effectiveUser && ageEligible ? <TokenProvider>{stack}</TokenProvider> : stack;
 }

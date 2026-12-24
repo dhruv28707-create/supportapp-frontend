@@ -1,3 +1,4 @@
+import { contactSupport, useSupportEmail } from "../services/support";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   Alert,
@@ -30,6 +31,7 @@ import { isAdminUser } from "../utils/admin";
 type SettingsNavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function SettingsScreen() {
+  const supportEmail = useSupportEmail();
   const navigation = useNavigation<SettingsNavProp>();
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -424,9 +426,9 @@ export default function SettingsScreen() {
           <Text style={styles.sectionLabelText}>SUPPORT</Text>
         </View>
         <View style={styles.menuCard}>
-          <View style={styles.menuRow}>
-            <Text style={styles.menuLabel}>emotionalsupapp1912@gmail.com</Text>
-          </View>
+          <TouchableOpacity accessibilityRole="link" style={styles.menuRow} onPress={() => contactSupport(supportEmail)}>
+            <Text style={styles.menuLabel}>{supportEmail}</Text>
+          </TouchableOpacity>
         </View>
 
         {isAdmin && (

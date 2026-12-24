@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import auth from "@react-native-firebase/auth";
-import firestore from "@react-native-firebase/firestore";
+import { deferProfile } from "../services/finishSignIn";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GoogleSignin, statusCodes } from "@react-native-google-signin/google-signin";
 import { holdAuthGate, releaseAuthGate, clearGoogleSession } from "../utils/authGate";
@@ -147,21 +147,7 @@ export default function LoginScreen() {
         return;
       }
 
-      const userDoc = await firestore().collection("users").doc(uid).get();
-      if (!userDoc.exists()) {
-        const displayName = userCredential.user.displayName || "";
-        const nameParts = displayName.split(" ");
-        await firestore().collection("users").doc(uid).set({
-          firstName: nameParts[0] || "",
-          lastName: nameParts.slice(1).join(" ") || "",
-          gender: "",
-          email: userCredential.user.email || "",
-          emergencyContact: null,
-          tier: "free",
-          createdAt: firestore.FieldValue.serverTimestamp(),
-          agreedToTermsAt: firestore.FieldValue.serverTimestamp(),
-        });
-      }
+      deferProfile(uid);
     } catch (error: any) {
       if (error.code === statusCodes.SIGN_IN_CANCELLED) {
         // user cancelled, do nothing

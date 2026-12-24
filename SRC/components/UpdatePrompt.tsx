@@ -11,13 +11,13 @@ const dismissKey = (latest: number) => `update_prompt_dismissed_${latest}`;
  *  - required: cannot be closed, only "Update now".
  *  - available: can be closed with "Later"; stays quiet for that release.
  */
-export default function UpdatePrompt() {
+export default function UpdatePrompt({ onSupportEmail }: { onSupportEmail: (email: string) => void }) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const result = await checkForUpdate();
+      const result = await checkForUpdate(email => { if (!cancelled) onSupportEmail(email); });
       if (cancelled || !result) return;
       if (!result.required) {
         const dismissed = await AsyncStorage.getItem(dismissKey(result.latestVersionCode)).catch(() => null);
@@ -28,7 +28,7 @@ export default function UpdatePrompt() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [onSupportEmail]);
 
   if (!status) return null;
 

@@ -17,6 +17,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+      _ = RNFBAppCheckModule.sharedInstance()
       FirebaseApp.configure()
     }
 
