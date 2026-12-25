@@ -44,6 +44,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    backgroundColor: colors.background,
   },
 });
 
@@ -95,10 +96,17 @@ export default function AppNavigator({ splash }: { splash: React.ReactElement | 
   }, [user, gateHeld, verified]);
 
   // Check the session and age during the animation, before exposing any routes.
-  if (splash) return splash;
   const effectiveUser = gateHeld ? null : user;
-  if (effectiveUser && !verified) {
-    return <EmailCodeScreen key={effectiveUser.uid} user={effectiveUser} onComplete={() => setVerified(true)} />;
+  if (splash || (effectiveUser && !verified)) {
+    return (
+      <>
+        {splash}
+        {effectiveUser && !verified && (
+          <EmailCodeScreen key={effectiveUser.uid} user={effectiveUser}
+            hidden={!!splash} onComplete={() => setVerified(true)} />
+        )}
+      </>
+    );
   }
   if (loading || (effectiveUser && ageEligible === null)) {
     return (

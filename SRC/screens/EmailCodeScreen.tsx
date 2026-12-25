@@ -8,9 +8,9 @@ import { colors } from '../theme';
 import { clearGoogleSession } from '../utils/authGate';
 
 type Action = 'start' | 'resend' | 'verify';
-type Props = { user: FirebaseAuthTypes.User; onComplete: () => void };
+type Props = { user: FirebaseAuthTypes.User; onComplete: () => void; hidden?: boolean };
 
-export default function EmailCodeScreen({ user, onComplete }: Props) {
+export default function EmailCodeScreen({ user, onComplete, hidden }: Props) {
   const supportEmail = useSupportEmail();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(true);
@@ -67,12 +67,21 @@ export default function EmailCodeScreen({ user, onComplete }: Props) {
     return () => clearTimeout(timer);
   }, [wait]);
 
+  // Keep the same request alive across the end of the splash animation.
+  if (hidden) return null;
+  if (busy && !sent) {
+    return (
+      <View style={[styles.page, styles.center]}>
+        <ActivityIndicator accessibilityLabel="Loading SafeSpace" size="large" color={colors.primary} />
+      </View>
+    );
+  }
   const disabled = busy || (sent ? code.length !== 6 : wait > 0);
   return (
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.center} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
-          <Text style={styles.title}>{sent ? 'Check your email' : 'Confirming your sign-in'}</Text>
+          <Text style={styles.title}>{sent ? 'Check your email' : 'Couldn’t finish signing in'}</Text>
           {sent && <>
             <Text style={styles.text}>Enter the 6 letters and numbers sent to {user.email}. The code expires in 10 minutes. Check spam too.</Text>
             <TextInput accessibilityLabel="Email verification code" style={styles.input}
