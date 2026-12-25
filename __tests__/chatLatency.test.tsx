@@ -1,6 +1,8 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, FlatList, TextInput } from 'react-native';
+import { AccessibilityInfo, FlatList, TextInput, Text } from 'react-native';
+import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
+import { ThinkingOrb } from '../SRC/components/LoadingFeedback';
 import ChatScreen from '../SRC/screens/chat';
 import { saveChatMessage } from '../SRC/services/saveChatMessage';
 import { sendChatMessage } from '../SRC/api/client';
@@ -9,7 +11,9 @@ jest.mock('@react-navigation/native', () => ({
   useRoute: () => ({ params: { personality: 'Best Friend', conversationId: 'chat' } }),
   useNavigation: () => ({}), useFocusEffect: jest.fn(),
 }));
-jest.mock('../SRC/hooks/useCountdown', () => ({ useCountdown: () => 0, useOnlineStatus: () => true }));
+jest.mock('@react-native-community/netinfo', () => ({
+  addEventListener: jest.fn(() => jest.fn()), refresh: jest.fn(async () => ({})),
+}));
 jest.mock('../SRC/context/TokenContext', () => ({
   useToken: () => ({ refreshPlan: () => new Promise(() => {}) }),
 }));
@@ -59,3 +63,37 @@ test('the reply stays visible and the next send unlocks while saves and usage ar
   await act(async () => { tree.unmount(); });
   jest.restoreAllMocks();
 }, 20000);
+
+test('slow replies show a status, confirmed disconnect stops the orb and reconnect offers retry', async () => {
+  jest.useFakeTimers();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.mocked(sendChatMessage).mockClear().mockImplementation((_body, _token, signal) =>
+    new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('Chat request aborted')));
+    }));
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => { tree = Renderer.create(<ChatScreen />); });
+    const update = jest.mocked(NetInfo.addEventListener).mock.calls.slice(-1)[0][0];
+    const input = () => tree.root.findByType(TextInput).props;
+    const labels = () => tree.root.findAllByType(Text).map(t => t.props.children).join(' ');
+    await act(async () => { input().onChangeText('Hello'); });
+    await act(async () => { input().onSubmitEditing(); });
+    expect(tree.root.findAllByType(ThinkingOrb)).toHaveLength(1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+    expect(labels()).toContain('Still waiting');
+    expect(NetInfo.refresh).toHaveBeenCalled();
+    expect(labels()).not.toContain("You're offline");
+    await act(async () => { update({ isConnected: false } as NetInfoState); });
+    expect(labels()).toContain('Reconnect to retry');
+    expect(tree.root.findAllByType(ThinkingOrb)).toHaveLength(0);
+    expect(jest.mocked(sendChatMessage).mock.calls[0][2]?.aborted).toBe(true);
+    await act(async () => { update({ isConnected: true, isInternetReachable: true } as NetInfoState); });
+    expect(labels()).toContain('Retry ↺');
+    expect(sendChatMessage).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { tree?.unmount(); });
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  }
+});

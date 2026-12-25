@@ -38,8 +38,18 @@ describe('stream delivery', () => {
 
   test('releases a stalled request even when native abort fires no callback', async () => {
     const check = expect(sendChatMessage({ message: 'Hello' })).rejects.toThrow('Chat stream timeout');
-    await jest.advanceTimersByTimeAsync(45001);
+    await jest.advanceTimersByTimeAsync(35001);
     await check;
     expect(xhr.abort).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([true, false])('disconnect cancels without waiting for idle, before send = %s', async before => {
+    const controller = new AbortController();
+    const pending = sendChatMessage({ message: 'Hello' }, undefined, controller.signal);
+    if (!before) await jest.advanceTimersByTimeAsync(0);
+    controller.abort();
+    await expect(pending).rejects.toThrow('Chat request aborted');
+    expect(xhr.send).toHaveBeenCalledTimes(before ? 0 : 1);
+    expect(xhr.abort).toHaveBeenCalledTimes(before ? 0 : 1);
   });
 });

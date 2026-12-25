@@ -25,6 +25,7 @@ import { useCountdown, formatCountdown, useOnlineStatus } from "../hooks/useCoun
 import { colors } from "../theme";
 import { Skeleton, ThinkingOrb } from "../components/LoadingFeedback";
 import { isTransientNetworkError } from "../utils/network";
+import NetInfo from "@react-native-community/netinfo";
 
 type ChatNavProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -300,7 +301,6 @@ const isChatInFlight = () => chatInFlight !== null;
 const ABUSE_COOLDOWN_MS = 60_000;
 const UPSTREAM_AUTO_RETRY_DELAY_MS = 2_000;
 const UPSTREAM_MANUAL_RETRY_DELAY_MS = 20_000;
-const NETWORK_AUTO_RETRY_DELAY_MS = 1_500;
 
 type LimitSignal = {
   hit: boolean;
@@ -402,7 +402,13 @@ export default function ChatScreen() {
 
   // Auto-retry budget for 503 upstream failures: at most ONE per session.
   const upstreamAutoRetriesRef = useRef(0);
-  const networkAutoRetriesRef = useRef(0);
+  const isOnline = useOnlineStatus();
+  const activeRequest = useRef<AbortController | null>(null);
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    if (!isOnline) activeRequest.current?.abort();
+  }, [isOnline]);
+  useEffect(() => () => activeRequest.current?.abort(), []);
 
   const inputRef = useRef<TextInput>(null);
 
@@ -557,7 +563,7 @@ export default function ChatScreen() {
     messageText: string,
     opts?: { retry?: boolean; skipReligion?: boolean; skipCrisisCheck?: boolean }
   ) => {
-    if (!messageText.trim()) return;
+    if (!messageText.trim() || !isOnline) return;
     // Retired-persona chats are read-only: never send a removed persona to the API.
     if (isRetiredChat) return;
 
@@ -615,13 +621,26 @@ export default function ChatScreen() {
     // On an internal retry the user bubble stays visible — the turn is being
     // retried, not duplicated, so no message-list edits are made.
     setReplyStarted(false);
+    setStalled(false);
     setLoading(true);
+    const controller = new AbortController();
+    activeRequest.current = controller;
 
     const task = (async () => {
       // Streaming (§F): tokens render into one placeholder bubble; the `done`
       // event supplies the final text. Nothing is persisted until completion.
       let streamedId: string | null = null;
       let streamedText = "";
+      let slowTimer: ReturnType<typeof setTimeout> | undefined;
+      const watchProgress = () => {
+        clearTimeout(slowTimer);
+        setStalled(false);
+        slowTimer = setTimeout(() => {
+          setStalled(true);
+          // A slow response alone does not prove the device is offline.
+          void NetInfo.refresh().catch(() => {});
+        }, 5000);
+      };
       const dropPartialStream = () => {
         if (!streamedId) return;
         const id = streamedId;
@@ -666,7 +685,9 @@ export default function ChatScreen() {
           }
         }
 
+        watchProgress();
         const result = await sendChatMessage(requestBody, (token) => {
+          watchProgress();
           if (!streamedId) {
             setReplyStarted(true);
             const id = makeMessageId();
@@ -691,7 +712,9 @@ export default function ChatScreen() {
           setMessages((prev) =>
             prev.map((m) => (m.id === id ? { ...m, text: streamedText } : m))
           );
-        });
+        }, controller.signal);
+        clearTimeout(slowTimer);
+        setStalled(false);
         // Non-stream replies degrade to the same shape (status + parsed body).
         const response = { status: result.status };
         const parsedError = async (): Promise<any> => result.body ?? {};
@@ -751,6 +774,7 @@ export default function ChatScreen() {
               reason: "upstream",
             });
             await new Promise((r) => setTimeout(r, UPSTREAM_AUTO_RETRY_DELAY_MS));
+            if (controller.signal.aborted) throw new Error("Chat request aborted");
             await executeSend(currentInput, { retry: true });
             return;
           }
@@ -846,7 +870,6 @@ export default function ChatScreen() {
         }
 
         upstreamAutoRetriesRef.current = 0;
-        networkAutoRetriesRef.current = 0;
         setServiceError(null);
 
         // The server is the source of truth for quota — refetch after every
@@ -856,13 +879,8 @@ export default function ChatScreen() {
         if (__DEV__) console.log("handleSend error:", error?.message);
         dropPartialStream();
         if (isTransientNetworkError(error)) {
-          if (!opts?.retry && networkAutoRetriesRef.current < 1) {
-            networkAutoRetriesRef.current += 1;
-            setServiceError({ hit: true, autoRetrying: true, message: currentInput, reason: "network" });
-            await new Promise((resolve) => setTimeout(resolve, NETWORK_AUTO_RETRY_DELAY_MS));
-            await executeSend(currentInput, { retry: true });
-            return;
-          }
+          // An interrupted request might already have reached the server.
+          // Keep the original turn for explicit retry instead of sending twice.
           setServiceError({ hit: true, message: currentInput, reason: "network" });
           return;
         }
@@ -881,6 +899,9 @@ export default function ChatScreen() {
             },
           ];
         });
+      } finally {
+        clearTimeout(slowTimer);
+        if (activeRequest.current === controller) activeRequest.current = null;
       }
     })();
 
@@ -895,7 +916,6 @@ export default function ChatScreen() {
     }
   };
 
-  const isOnline = useOnlineStatus(30_000);
   // A quota 429 may omit nextRefreshAt; fall back to the freshly fetched
   // server value so the refill countdown still reflects server truth.
   const limitRefreshAt =
@@ -1065,8 +1085,10 @@ export default function ChatScreen() {
       {!isOnline && (
         <View style={[styles.offlineBanner, { borderColor: theme.inputBorder }]}>
           <Text style={[styles.offlineIcon]}>📶</Text>
-          <Text style={[styles.offlineText, { color: theme.typingColor }]}>
-            You're offline. Reconnect to send a message.
+          <Text accessibilityRole="alert" style={[styles.offlineText, { color: theme.typingColor }]}>
+            {serviceError?.reason === "network" || loading
+              ? "You're offline. Your message is here. Reconnect to retry."
+              : "You're offline. Reconnect to send a message."}
           </Text>
         </View>
       )}
@@ -1083,22 +1105,30 @@ export default function ChatScreen() {
           onLayout={restoringChat ? undefined : scrollToEnd}
         />
 
-        {loading && !replyStarted && (
+        {loading && isOnline && !serviceError && stalled && (
+          <View style={[styles.offlineBanner, { borderColor: theme.inputBorder }]}>
+            <Text accessibilityRole="alert" style={[styles.offlineText, { color: theme.aiBubbleText }]}>
+              Still waiting for a reply. Check your connection if this continues.
+            </Text>
+            <TouchableOpacity accessibilityRole="button" hitSlop={10} onPress={() => activeRequest.current?.abort()}>
+              <Text style={{ color: theme.aiBubbleText }}>Stop</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {loading && isOnline && !serviceError && !stalled && !replyStarted && (
           <ThinkingOrb name={displayName} accent={theme.sendBtn} ink={theme.aiBubbleText} />
         )}
 
-        {serviceError?.hit && (
+        {isOnline && serviceError?.hit && (
           <View style={[styles.limitBanner, styles.serviceErrorBanner]}>
             <View style={styles.limitBannerRow}>
               <Text style={styles.limitEmoji}>⚠️</Text>
               <View style={styles.limitBannerCopy}>
                 <Text style={[styles.limitTitle, styles.serviceErrorTitle]}>
                   {serviceError.autoRetrying
-                    ? serviceError.reason === "network"
-                      ? "Connection is unstable, retrying shortly…"
-                      : "AI is briefly unavailable, retrying shortly…"
+                    ? "AI is briefly unavailable, retrying shortly…"
                     : serviceError.reason === "network"
-                      ? "Could not reach SafeSpace"
+                      ? "Reply interrupted"
                       : "AI is briefly unavailable"}
                 </Text>
                 <Text style={styles.serviceErrorSub}>
@@ -1338,7 +1368,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   offlineIcon: { fontSize: 16 },
-  offlineText: { fontSize: 12, fontWeight: "500" },
+  offlineText: { flex: 1, fontSize: 12, fontWeight: "500" },
   strangerBanner: {
     marginHorizontal: 16,
     marginTop: 8,

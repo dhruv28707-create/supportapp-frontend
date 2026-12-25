@@ -117,7 +117,8 @@ export interface ChatApiResult {
   body: any;
 }
 
-const CHAT_STREAM_IDLE_TIMEOUT_MS = 45_000;
+// Allow the three 9-second model attempts and some transport overhead.
+const CHAT_STREAM_IDLE_TIMEOUT_MS = 35_000;
 
 /**
  * POST /api/chat with streaming (§F).
@@ -135,6 +136,7 @@ const CHAT_STREAM_IDLE_TIMEOUT_MS = 45_000;
 export async function sendChatMessage(
   payload: Record<string, unknown>,
   onToken?: (token: string) => void,
+  signal?: AbortSignal,
 ): Promise<ChatApiResult> {
   const user = auth().currentUser;
   if (!user) throw new ApiError(401, 'Not authenticated');
@@ -143,14 +145,21 @@ export async function sendChatMessage(
 
   async function attempt(forceRefresh: boolean): Promise<ChatApiResult> {
     if (!user) throw new ApiError(401, 'Not authenticated');
+    if (signal?.aborted) throw new Error('Chat request aborted');
     // These are independent. Bound token refresh even before the XHR exists.
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancel: () => void = () => {};
     const [appCheckToken, idToken] = await Promise.race([
       Promise.all([getAppCheckToken(), user.getIdToken(forceRefresh)]),
       new Promise<never>((_, reject) => {
+        cancel = () => reject(new Error('Chat request aborted'));
+        signal?.addEventListener('abort', cancel);
         timer = setTimeout(() => reject(new Error('Sign-in refresh timeout')), 15000);
       }),
-    ]).finally(() => clearTimeout(timer));
+    ]).finally(() => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    });
     if (auth().currentUser?.uid !== user.uid) throw new ApiError(401, 'Session changed');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -159,7 +168,7 @@ export async function sendChatMessage(
     if (appCheckToken) headers['x-firebase-appcheck'] = appCheckToken;
     headers.Authorization = `Bearer ${idToken}`;
 
-    const result = await postStream(`${BACKEND_URL}/api/chat`, JSON.stringify(payload), headers, onToken);
+    const result = await postStream(`${BACKEND_URL}/api/chat`, JSON.stringify(payload), headers, onToken, signal);
     if (result.status === 401) {
       if (!forceRefresh) return attempt(true);
       await auth().signOut();
@@ -174,6 +183,7 @@ function postStream(
   body: string,
   headers: Record<string, string>,
   onToken?: (token: string) => void,
+  signal?: AbortSignal,
 ): Promise<ChatApiResult> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -207,8 +217,15 @@ function postStream(
       if (settled) return;
       settled = true;
       clearIdle();
+      signal?.removeEventListener('abort', cancel);
       fn();
     };
+    const cancel = () => {
+      finish(() => reject(new Error('Chat request aborted')));
+      try { xhr.abort(); } catch {}
+    };
+    if (signal?.aborted) return cancel();
+    signal?.addEventListener('abort', cancel);
 
     const dispatch = (payload: string) => {
       if (payload === '[DONE]') return;

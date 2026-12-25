@@ -54,7 +54,7 @@ export function formatRefreshIn(totalSeconds: number): string {
   return `${h}h ${m % 60}m`;
 }
 
-export function useOnlineStatus(cacheMs = 10_000): boolean {
+export function useOnlineStatus(): boolean {
   const [online, setOnline] = useState(true);
 
   useEffect(() => {
@@ -64,7 +64,7 @@ export function useOnlineStatus(cacheMs = 10_000): boolean {
       setOnline(state.isConnected !== false && state.isInternetReachable !== false);
     });
     return unsubscribe;
-  }, [cacheMs]);
+  }, []);
 
   return online;
 }
