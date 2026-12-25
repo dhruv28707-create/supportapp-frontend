@@ -143,11 +143,15 @@ export async function sendChatMessage(
 
   async function attempt(forceRefresh: boolean): Promise<ChatApiResult> {
     if (!user) throw new ApiError(401, 'Not authenticated');
-    // App Check resolves before the request lifecycle begins — and therefore
-    // before postStream's idle timer — so a slow or hung token can never stall
-    // the message.
-    const appCheckToken = await getAppCheckToken();
-    const idToken = await user.getIdToken(forceRefresh);
+    // These are independent. Bound token refresh even before the XHR exists.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const [appCheckToken, idToken] = await Promise.race([
+      Promise.all([getAppCheckToken(), user.getIdToken(forceRefresh)]),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Sign-in refresh timeout')), 15000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (auth().currentUser?.uid !== user.uid) throw new ApiError(401, 'Session changed');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
@@ -192,6 +196,8 @@ function postStream(
     const bumpIdle = () => {
       clearIdle();
       idleTimer = setTimeout(() => {
+        // Native abort may reset readyState without ever reaching DONE.
+        finish(() => reject(new Error('Chat stream timeout')));
         try {
           xhr.abort();
         } catch {}
@@ -229,12 +235,10 @@ function postStream(
     const consume = () => {
       const text = typeof xhr.responseText === 'string' ? xhr.responseText : '';
       if (text.length <= consumed) return;
+      // Keep incomplete prefixes (e.g. "da" then "ta:") until the format is clear.
+      if (!sawSse && !/^\s*(data:|:)/.test(text)) return;
       const chunk = text.slice(consumed);
       consumed = text.length;
-      if (!sawSse && !/^\s*(data:|:|\r?\n)/.test(chunk)) {
-        // Plain JSON (non-stream) reply — wait for readyState 4.
-        return;
-      }
       sawSse = true;
       buffer += chunk;
       const lines = buffer.split(/\r?\n/);
@@ -306,6 +310,7 @@ function postStream(
       finish(() => resolve({ status, body: parsedBody }));
     };
     xhr.onerror = () => finish(() => reject(new Error('Network request failed')));
+    xhr.onabort = () => finish(() => reject(new Error('Chat request aborted')));
     xhr.ontimeout = () => finish(() => reject(new Error('Network request failed')));
 
     try {

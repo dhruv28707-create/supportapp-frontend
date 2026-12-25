@@ -7,7 +7,7 @@ type ChatTurn = {
 };
 
 // Keep the message and the conversation preview in sync with one commit.
-export function saveChatMessage(
+export async function saveChatMessage(
   conversation: FirebaseFirestoreTypes.DocumentReference,
   message: ChatTurn,
   personality: string,

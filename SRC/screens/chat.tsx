@@ -373,6 +373,8 @@ export default function ChatScreen() {
   // Mirror of `messages` for async flows (auto-retry) that must not read a
   // stale render closure.
   const messagesRef = useRef<Message[]>([]);
+  const pendingIds = useRef(new Set<string>());
+  const retryTurn = useRef<{ message: Message; thread?: string } | null>(null);
   messagesRef.current = messages;
 
   const [limitSignal, setLimitSignal] = useState<LimitSignal>({
@@ -454,6 +456,8 @@ export default function ChatScreen() {
       isConversationMessage: false,
     };
     setMessages([welcome]);
+    pendingIds.current.clear();
+    retryTurn.current = null;
     // Stranger never reopens a saved conversation — always start fresh.
     setConversationId(isStranger ? undefined : initialConversationId);
   }, [initialConversationId, personality, themeKey, religionSubType, isStranger, isRetiredChat]);
@@ -498,7 +502,12 @@ export default function ChatScreen() {
               isConversationMessage: Boolean(data.content ?? data.text),
             } as Message;
           });
-          if (savedMessages.length) setMessages(savedMessages);
+          // A snapshot may arrive between tokens or before a local write is visible.
+          if (savedMessages.length) {
+            for (const message of savedMessages) pendingIds.current.delete(message.id);
+            const pending = new Set(pendingIds.current);
+            setMessages(prev => [...savedMessages, ...prev.filter(m => pending.has(m.id))]);
+          }
           setLoadedThread(conversationId);
         },
         (error) => {
@@ -586,7 +595,8 @@ export default function ChatScreen() {
     // retried (manually or auto) or succeeded.
     setServiceError(null);
 
-    const userMessage: Message = {
+    const previousTurn = opts?.retry ? retryTurn.current : null;
+    const userMessage: Message = previousTurn?.message ?? {
       id: makeMessageId(),
       text: currentInput,
       sender: "user",
@@ -615,12 +625,14 @@ export default function ChatScreen() {
       const dropPartialStream = () => {
         if (!streamedId) return;
         const id = streamedId;
+        pendingIds.current.delete(id);
         streamedId = null;
         setMessages((prev) => prev.filter((m) => m.id !== id));
       };
       try {
-        let conversation = isStranger ? null : conversationId
-          ? conversationRef(uid, conversationId)
+        const thread = previousTurn?.thread ?? conversationId;
+        const conversation = isStranger ? null : thread
+          ? conversationRef(uid, thread)
           : conversationsRef(uid).doc();
         const guidePath = personality === "Guide" ? religionSubType : undefined;
 
@@ -642,14 +654,15 @@ export default function ChatScreen() {
           requestBody.religionSubType = religionSubType;
         }
 
-        if (conversation) {
-          try {
-            await saveChatMessage(conversation, userMessage, themeKey, guidePath,
-              conversationId ? undefined : buildConversationTitle(currentInput));
-            if (!conversationId) setConversationId(conversation.id);
-          } catch (writeError: any) {
-            if (!conversationId) conversation = null;
-            console.warn("save user message error:", writeError.message);
+        if (!previousTurn) {
+          retryTurn.current = { message: userMessage, thread: conversation?.id };
+          if (conversation) {
+            pendingIds.current.add(userMessage.id);
+            if (!thread) setConversationId(conversation.id);
+            // Queue the writes in turn order without waiting for remote acknowledgements.
+            void saveChatMessage(conversation, userMessage, themeKey, guidePath,
+              thread ? undefined : buildConversationTitle(currentInput))
+              .catch(() => console.warn("Could not sync user message"));
           }
         }
 
@@ -657,6 +670,7 @@ export default function ChatScreen() {
           if (!streamedId) {
             setReplyStarted(true);
             const id = makeMessageId();
+            if (conversation) pendingIds.current.add(id);
             streamedId = id;
             streamedText = token;
             setMessages((prev) => [
@@ -810,13 +824,7 @@ export default function ChatScreen() {
             religionSubType: religionSubType,
             isConversationMessage: true,
           };
-          if (!noHistory && conversation) {
-            try {
-              await saveChatMessage(conversation, aiReply, echoedPersonality, guidePath);
-            } catch (writeError: any) {
-              console.warn("save ai message error:", writeError.message);
-            }
-          }
+          if (!noHistory && conversation) pendingIds.current.add(aiReply.id);
           setReplyStarted(true);
           setMessages((prev) => {
             if (streamedId && prev.some((m) => m.id === streamedId)) {
@@ -825,12 +833,15 @@ export default function ChatScreen() {
             if (prev.some((m) => m.id === aiReply.id)) return prev;
             return [...prev, aiReply];
           });
+          if (!noHistory && conversation) {
+            void saveChatMessage(conversation, aiReply, echoedPersonality, guidePath)
+              .catch(() => console.warn("Could not sync assistant message"));
+          }
         }
         if (noHistory && conversation) {
           // Strip the already-persisted user turn — this persona never persists.
-          try {
-            await conversation.collection("messages").doc(userMessage.id).delete();
-          } catch {}
+          pendingIds.current.delete(userMessage.id);
+          void conversation.collection("messages").doc(userMessage.id).delete().catch(() => {});
           setMessages((prev) => withoutRetriedMessage(prev, currentInput));
         }
 
@@ -840,7 +851,7 @@ export default function ChatScreen() {
 
         // The server is the source of truth for quota — refetch after every
         // delivered reply (refunds/downgrades can move it either way).
-        await refreshPlan();
+        void refreshPlan().catch(() => {});
       } catch (error: any) {
         if (__DEV__) console.log("handleSend error:", error?.message);
         dropPartialStream();
@@ -870,8 +881,6 @@ export default function ChatScreen() {
             },
           ];
         });
-      } finally {
-        setLoading(false);
       }
     })();
 
@@ -1215,7 +1224,7 @@ export default function ChatScreen() {
             }}
             onSubmitEditing={handleSend}
             returnKeyType="send"
-            editable={!loading && !isRetiredChat}
+            editable={!isRetiredChat}
             multiline={false}
             maxLength={MAX_MESSAGE_LENGTH}
           />

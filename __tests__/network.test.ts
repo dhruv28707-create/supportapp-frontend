@@ -1,7 +1,45 @@
 import { isTransientNetworkError } from '../SRC/utils/network';
+import { sendChatMessage } from '../SRC/api/client';
 
 test('recognizes transient network failures for retry', () => {
   expect(isTransientNetworkError(new Error('Network request failed'))).toBe(true);
   expect(isTransientNetworkError({ name: 'AbortError' })).toBe(true);
   expect(isTransientNetworkError(new Error('Invalid AI response'))).toBe(false);
+});
+
+describe('stream delivery', () => {
+  const original = global.XMLHttpRequest;
+  let xhr: XMLHttpRequest;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    xhr = { open: jest.fn(), setRequestHeader: jest.fn(), send: jest.fn(), abort: jest.fn(),
+      status: 200, responseText: '' } as unknown as XMLHttpRequest;
+    global.XMLHttpRequest = jest.fn(() => xhr) as unknown as typeof XMLHttpRequest;
+  });
+  afterEach(() => {
+    global.XMLHttpRequest = original;
+    jest.useRealTimers();
+  });
+
+  test('delivers a split first event before the final frame', async () => {
+    const onToken = jest.fn();
+    const pending = sendChatMessage({ message: '2+3' }, onToken);
+    await jest.advanceTimersByTimeAsync(0);
+    for (const text of ['da', 'ta: {"token":"5"}\n\n']) {
+      Object.assign(xhr, { readyState: 3, responseText: xhr.responseText + text });
+      xhr.onreadystatechange?.(new Event('readystatechange'));
+    }
+    expect(onToken).toHaveBeenCalledWith('5');
+    Object.assign(xhr, { readyState: 4, responseText: xhr.responseText + 'data: [DONE]\n\n' });
+    xhr.onreadystatechange?.(new Event('readystatechange'));
+    await expect(pending).resolves.toMatchObject({ body: { reply: '5' } });
+    expect(onToken).toHaveBeenCalledTimes(1);
+  });
+
+  test('releases a stalled request even when native abort fires no callback', async () => {
+    const check = expect(sendChatMessage({ message: 'Hello' })).rejects.toThrow('Chat stream timeout');
+    await jest.advanceTimersByTimeAsync(45001);
+    await check;
+    expect(xhr.abort).toHaveBeenCalledTimes(1);
+  });
 });
