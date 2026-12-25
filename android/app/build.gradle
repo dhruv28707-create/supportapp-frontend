@@ -1,6 +1,6 @@
 /**
  * Release signing credentials. Lives in android/keystore.properties (gitignored).
- * If the file is missing, release builds fall back to the debug key so CI stays green.
+ * Release packaging requires the configured production key.
  * See https://reactnative.dev/docs/signed-apk-android
  */
 def keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -75,7 +75,7 @@ react {
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = true
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)

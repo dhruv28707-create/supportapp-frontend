@@ -1,0 +1,9 @@
+{
+  "name": "safespace-release-check",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "bla-agents": "3.13.1",
+    "node-stream-zip": "1.17.0"
+  }
+}

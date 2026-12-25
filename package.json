@@ -8,6 +8,7 @@
     }
   },
   "scripts": {
+    "check:apk": "node tools/release-check/check.mjs",
     "android": "react-native run-android",
     "ios": "react-native run-ios",
     "lint": "eslint .",
