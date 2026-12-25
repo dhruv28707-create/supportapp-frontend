@@ -141,7 +141,27 @@ export async function sendChatMessage(
   const user = auth().currentUser;
   if (!user) throw new ApiError(401, 'Not authenticated');
 
-  return attempt(false);
+  let result = await attempt(false);
+  // A second connection may arrive while the first is still finishing.
+  // Poll the same turn with backoff, never submit a new ID or retry a 429.
+  for (const delay of [1000, 2000, 4000, 8000, 12000, 14000]) {
+    if (result.status !== 409 || result.body?.code !== 'turn_pending') break;
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        reject(new Error('Chat request aborted'));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', cancel);
+        resolve();
+      }, delay);
+      if (signal?.aborted) cancel();
+      else signal?.addEventListener('abort', cancel);
+    });
+    result = await attempt(false);
+  }
+  return result;
 
   async function attempt(forceRefresh: boolean): Promise<ChatApiResult> {
     if (!user) throw new ApiError(401, 'Not authenticated');
@@ -168,7 +188,8 @@ export async function sendChatMessage(
     if (appCheckToken) headers['x-firebase-appcheck'] = appCheckToken;
     headers.Authorization = `Bearer ${idToken}`;
 
-    const result = await postStream(`${BACKEND_URL}/api/chat`, JSON.stringify(payload), headers, onToken, signal);
+    const result = await postStream(`${BACKEND_URL}/api/chat`, JSON.stringify(payload), headers, onToken, signal,
+      typeof payload.turnId === 'string');
     if (result.status === 401) {
       if (!forceRefresh) return attempt(true);
       await auth().signOut();
@@ -184,6 +205,7 @@ function postStream(
   headers: Record<string, string>,
   onToken?: (token: string) => void,
   signal?: AbortSignal,
+  requireCompletion = false,
 ): Promise<ChatApiResult> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -312,6 +334,10 @@ function postStream(
         if (streamError) {
           // Mid-stream failure: quota was not charged for a delivered reply.
           finish(() => resolve({ status: 503, body: streamError }));
+          return;
+        }
+        if (requireCompletion && !donePayload) {
+          finish(() => reject(new Error('Network request failed: incomplete reply')));
           return;
         }
         const reply = typeof donePayload?.reply === 'string' ? donePayload.reply : accumulated;

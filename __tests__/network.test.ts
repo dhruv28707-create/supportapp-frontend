@@ -43,6 +43,27 @@ describe('stream delivery', () => {
     expect(xhr.abort).toHaveBeenCalledTimes(1);
   });
 
+  test('checks the same pending turn and accepts a saved JSON reply', async () => {
+    const request = sendChatMessage({ turnId: 'turn-001', message: 'Hello' });
+    await jest.advanceTimersByTimeAsync(0);
+    Object.assign(xhr, { status: 409, readyState: 4, responseText: '{"code":"turn_pending"}' });
+    xhr.onreadystatechange?.(new Event('readystatechange'));
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(xhr.send).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(xhr.send).mock.calls[0]).toEqual(jest.mocked(xhr.send).mock.calls[1]);
+    Object.assign(xhr, { status: 200, readyState: 4, responseText: '{"reply":"Hey","historySaved":true}' });
+    xhr.onreadystatechange?.(new Event('readystatechange'));
+    await expect(request).resolves.toMatchObject({ body: { reply: 'Hey', historySaved: true } });
+  });
+
+  test('never saves a truncated stream as a finished reply', async () => {
+    const request = sendChatMessage({ turnId: 'turn-001', message: 'Hello' });
+    await jest.advanceTimersByTimeAsync(0);
+    Object.assign(xhr, { readyState: 4, responseText: 'data: {"token":"part"}\n\n' });
+    xhr.onreadystatechange?.(new Event('readystatechange'));
+    await expect(request).rejects.toThrow('incomplete reply');
+  });
+
   test.each([true, false])('disconnect cancels without waiting for idle, before send = %s', async before => {
     const controller = new AbortController();
     const pending = sendChatMessage({ message: 'Hello' }, undefined, controller.signal);

@@ -64,8 +64,9 @@ test('the reply stays visible and the next send unlocks while saves and usage ar
   jest.restoreAllMocks();
 }, 20000);
 
-test('slow replies show a status, confirmed disconnect stops the orb and reconnect offers retry', async () => {
+test('reconnect retries the identical turn once and merges the saved reply without another write', async () => {
   jest.useFakeTimers();
+  jest.mocked(saveChatMessage).mockClear().mockResolvedValue(undefined);
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   jest.mocked(sendChatMessage).mockClear().mockImplementation((_body, _token, signal) =>
     new Promise((_resolve, reject) => {
@@ -85,12 +86,26 @@ test('slow replies show a status, confirmed disconnect stops the orb and reconne
     expect(NetInfo.refresh).toHaveBeenCalled();
     expect(labels()).not.toContain("You're offline");
     await act(async () => { update({ isConnected: false } as NetInfoState); });
-    expect(labels()).toContain('Reconnect to retry');
+    expect(labels()).toContain('will retry');
     expect(tree.root.findAllByType(ThinkingOrb)).toHaveLength(0);
     expect(jest.mocked(sendChatMessage).mock.calls[0][2]?.aborted).toBe(true);
-    await act(async () => { update({ isConnected: true, isInternetReachable: true } as NetInfoState); });
-    expect(labels()).toContain('Retry ↺');
-    expect(sendChatMessage).toHaveBeenCalledTimes(1);
+    const original = jest.mocked(sendChatMessage).mock.calls[0][0];
+    expect(original.turnId).toBeTruthy();
+    const docs = [
+      { id: original.turnId, data: () => ({ sender: 'user', text: 'Hello' }) },
+      { id: 'reply-' + original.turnId, data: () => ({ sender: 'ai', text: 'Hey!' }) },
+    ];
+    await act(async () => { mockSnapshot({ docs }); });
+    jest.mocked(sendChatMessage).mockResolvedValueOnce({ status: 200, body: { historySaved: true, reply: 'Hey!' } });
+    await act(async () => { input().onChangeText('Keep my draft'); });
+    for (let i = 0; i < 2; i++) {
+      await act(async () => { update({ isConnected: true, isInternetReachable: true } as NetInfoState); });
+    }
+    expect(sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(sendChatMessage).mock.calls[1][0]).toEqual(original);
+    expect(saveChatMessage).toHaveBeenCalledTimes(1);
+    expect(input().value).toBe('Keep my draft');
+    expect(tree.root.findByType(FlatList).props.data.map((m: { text: string }) => m.text)).toEqual(['Hello', 'Hey!']);
   } finally {
     await act(async () => { tree?.unmount(); });
     jest.restoreAllMocks();

@@ -374,7 +374,10 @@ export default function ChatScreen() {
   // stale render closure.
   const messagesRef = useRef<Message[]>([]);
   const pendingIds = useRef(new Set<string>());
-  const retryTurn = useRef<{ message: Message; thread?: string } | null>(null);
+  const retryTurn = useRef<{
+    uid: string; message: Message; thread?: string; history?: ChatHistoryMessage[];
+    stopped?: boolean; reconnect?: boolean;
+  } | null>(null);
   messagesRef.current = messages;
 
   const [limitSignal, setLimitSignal] = useState<LimitSignal>({
@@ -406,8 +409,14 @@ export default function ChatScreen() {
   const activeRequest = useRef<AbortController | null>(null);
   const [stalled, setStalled] = useState(false);
   useEffect(() => {
-    if (!isOnline) activeRequest.current?.abort();
-  }, [isOnline]);
+    if (!isOnline) {
+      const turn = retryTurn.current;
+      if (turn && !turn.stopped && (activeRequest.current || serviceError?.reason === "network")) {
+        turn.reconnect = true;
+      }
+      activeRequest.current?.abort();
+    }
+  }, [isOnline, serviceError?.reason]);
   useEffect(() => () => activeRequest.current?.abort(), []);
 
   const inputRef = useRef<TextInput>(null);
@@ -583,7 +592,7 @@ export default function ChatScreen() {
 
     // Check if this is a crisis message and show crisis support. The alert is
     // advisory (not a block): "Continue Talking" sends the message as usual.
-    if (isCrisisMessage(messageText) && !opts?.skipCrisisCheck) {
+    if (isCrisisMessage(messageText) && !opts?.skipCrisisCheck && !opts?.retry) {
       showCrisisSupport(() => {
         executeSend(messageText, { ...opts, skipCrisisCheck: true });
       });
@@ -602,6 +611,11 @@ export default function ChatScreen() {
     setServiceError(null);
 
     const previousTurn = opts?.retry ? retryTurn.current : null;
+    if (opts?.retry && (!previousTurn || previousTurn.uid !== uid || previousTurn.message.text !== currentInput)) return;
+    if (previousTurn) {
+      previousTurn.stopped = false;
+      previousTurn.reconnect = false;
+    }
     const userMessage: Message = previousTurn?.message ?? {
       id: makeMessageId(),
       text: currentInput,
@@ -611,6 +625,7 @@ export default function ChatScreen() {
     const priorMessages = opts?.retry
       ? withoutRetriedMessage(messagesRef.current, currentInput)
       : messagesRef.current;
+    const replyId = "reply-" + userMessage.id;
 
     if (!opts?.retry) {
       // A slow history read must never block someone from starting a turn.
@@ -644,9 +659,10 @@ export default function ChatScreen() {
       const dropPartialStream = () => {
         if (!streamedId) return;
         const id = streamedId;
-        pendingIds.current.delete(id);
+        // A Firestore snapshot may already contain the completed server reply.
+        const partial = pendingIds.current.delete(id) || isStranger;
         streamedId = null;
-        setMessages((prev) => prev.filter((m) => m.id !== id));
+        if (partial) setMessages((prev) => prev.filter(m => m.id !== id || m.isConversationMessage));
       };
       try {
         const thread = previousTurn?.thread ?? conversationId;
@@ -656,25 +672,29 @@ export default function ChatScreen() {
         const guidePath = personality === "Guide" ? religionSubType : undefined;
 
         const requestBody: {
+          turnId: string;
+          threadId?: string;
           message: string;
           messages?: ChatHistoryMessage[];
           personality: string;
           religionSubType?: string;
         } = {
+          turnId: userMessage.id,
+          threadId: conversation?.id,
           message: currentInput,
           personality: isStranger ? "Stranger" : personality,
         };
         // Stranger persona = no history, no persistence: omit messages
         // entirely (Issue 5).
         if (!isStranger) {
-          requestBody.messages = getChatHistory(priorMessages);
+          requestBody.messages = previousTurn?.history ?? getChatHistory(priorMessages);
         }
         if (personality === "Guide" && religionSubType && !opts?.skipReligion) {
           requestBody.religionSubType = religionSubType;
         }
 
         if (!previousTurn) {
-          retryTurn.current = { message: userMessage, thread: conversation?.id };
+          retryTurn.current = { uid, message: userMessage, thread: conversation?.id, history: requestBody.messages };
           if (conversation) {
             pendingIds.current.add(userMessage.id);
             if (!thread) setConversationId(conversation.id);
@@ -690,11 +710,11 @@ export default function ChatScreen() {
           watchProgress();
           if (!streamedId) {
             setReplyStarted(true);
-            const id = makeMessageId();
+            const id = replyId;
             if (conversation) pendingIds.current.add(id);
             streamedId = id;
             streamedText = token;
-            setMessages((prev) => [
+            setMessages((prev) => prev.some(m => m.id === id) ? prev : [
               ...prev,
               {
                 id,
@@ -710,7 +730,7 @@ export default function ChatScreen() {
           streamedText += token;
           const id = streamedId;
           setMessages((prev) =>
-            prev.map((m) => (m.id === id ? { ...m, text: streamedText } : m))
+            prev.map((m) => (m.id === id && !m.isConversationMessage ? { ...m, text: streamedText } : m))
           );
         }, controller.signal);
         clearTimeout(slowTimer);
@@ -841,7 +861,7 @@ export default function ChatScreen() {
           // dropped first so the final text lands exactly once.
           if (noHistory) dropPartialStream();
           const aiReply: Message = {
-            id: noHistory ? makeMessageId() : streamedId ?? makeMessageId(),
+            id: replyId,
             text: normalizeNewlines(rawContent),
             sender: "ai",
             personality: echoedPersonality,
@@ -857,7 +877,7 @@ export default function ChatScreen() {
             if (prev.some((m) => m.id === aiReply.id)) return prev;
             return [...prev, aiReply];
           });
-          if (!noHistory && conversation) {
+          if (!noHistory && conversation && !data.historySaved) {
             void saveChatMessage(conversation, aiReply, echoedPersonality, guidePath)
               .catch(() => console.warn("Could not sync assistant message"));
           }
@@ -870,6 +890,7 @@ export default function ChatScreen() {
         }
 
         upstreamAutoRetriesRef.current = 0;
+        retryTurn.current = null;
         setServiceError(null);
 
         // The server is the source of truth for quota — refetch after every
@@ -879,8 +900,6 @@ export default function ChatScreen() {
         if (__DEV__) console.log("handleSend error:", error?.message);
         dropPartialStream();
         if (isTransientNetworkError(error)) {
-          // An interrupted request might already have reached the server.
-          // Keep the original turn for explicit retry instead of sending twice.
           setServiceError({ hit: true, message: currentInput, reason: "network" });
           return;
         }
@@ -915,6 +934,14 @@ export default function ChatScreen() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const turn = retryTurn.current;
+    if (!isOnline || loading || !turn?.reconnect || turn.stopped ||
+        serviceError?.reason !== "network" || turn.uid !== profileUid || chatInFlight) return;
+    turn.reconnect = false;
+    void executeSend(turn.message.text, { retry: true });
+  }, [isOnline, loading, serviceError, profileUid, executeSend]);
 
   // A quota 429 may omit nextRefreshAt; fall back to the freshly fetched
   // server value so the refill countdown still reflects server truth.
@@ -1086,8 +1113,8 @@ export default function ChatScreen() {
         <View style={[styles.offlineBanner, { borderColor: theme.inputBorder }]}>
           <Text style={[styles.offlineIcon]}>📶</Text>
           <Text accessibilityRole="alert" style={[styles.offlineText, { color: theme.typingColor }]}>
-            {serviceError?.reason === "network" || loading
-              ? "You're offline. Your message is here. Reconnect to retry."
+            {!retryTurn.current?.stopped && (serviceError?.reason === "network" || loading)
+              ? "You're offline. Your message will retry when you reconnect."
               : "You're offline. Reconnect to send a message."}
           </Text>
         </View>
@@ -1110,7 +1137,10 @@ export default function ChatScreen() {
             <Text accessibilityRole="alert" style={[styles.offlineText, { color: theme.aiBubbleText }]}>
               Still waiting for a reply. Check your connection if this continues.
             </Text>
-            <TouchableOpacity accessibilityRole="button" hitSlop={10} onPress={() => activeRequest.current?.abort()}>
+            <TouchableOpacity accessibilityRole="button" hitSlop={10} onPress={() => {
+              if (retryTurn.current) retryTurn.current.stopped = true;
+              activeRequest.current?.abort();
+            }}>
               <Text style={{ color: theme.aiBubbleText }}>Stop</Text>
             </TouchableOpacity>
           </View>
