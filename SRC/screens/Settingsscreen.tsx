@@ -130,8 +130,10 @@ export default function SettingsScreen() {
     // is dead at this point and a fetch would just fail.
   };
 
-  const finishDeletedAndSignOut = async () => {
-    await clearLocalStateAfterDelete();
+  const clearGoogleSession = async () => {
+    try {
+      if (!GoogleSignin.hasPreviousSignIn()) return;
+    } catch {} // If the check fails, still attempt both cleanup steps.
     // Drop the cached Google session too. Without this the Google account
     // picker silently reuses the deleted account on the next sign-in.
     const withinMs = <T,>(p: Promise<T>, ms: number) =>
@@ -142,6 +144,10 @@ export default function SettingsScreen() {
     try {
       await withinMs(GoogleSignin.signOut(), 3000);
     } catch {}
+  };
+
+  const finishDeletedAndSignOut = async () => {
+    await Promise.all([clearLocalStateAfterDelete(), clearGoogleSession()]);
     try {
       await auth().signOut();
     } catch {}
@@ -180,6 +186,7 @@ export default function SettingsScreen() {
                     if (deleting || deletingRef.current) return;
                     deletingRef.current = true;
                     setDeleting(true);
+                    let cancelled = false;
                     try {
                       // 1. Long-timeout DELETE — the server purge can take 60s+.
                       //    Never treat timeout/abort as success.
@@ -191,9 +198,7 @@ export default function SettingsScreen() {
                       if (result.status === 409 && result.body?.code === 'active_subscription') {
                         try {
                           await cancelSubscription();
-                          // Subscription state changed server-side; refresh the
-                          // plan (Issue 4) even though deletion follows.
-                          await refreshPlan().catch(() => {});
+                          cancelled = true;
                         } catch (cancelErr: any) {
                           if (cancelErr instanceof ApiError && cancelErr.status === 401) {
                             await finishDeletedAndSignOut();
@@ -284,6 +289,8 @@ export default function SettingsScreen() {
                       }
                       Alert.alert("Error", friendlyAuthError(error, "Could not delete your account. Please try again. You are still signed in."));
                     } finally {
+                      // Don't delay the retry with a plan fetch. Refresh if still signed in.
+                      if (cancelled && auth().currentUser) void refreshPlan().catch(() => {});
                       deletingRef.current = false;
                       setDeleting(false);
                     }
