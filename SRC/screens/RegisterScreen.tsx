@@ -16,7 +16,7 @@ import { deferProfile, finishSignIn } from "../services/finishSignIn";
 import { GoogleSignin, statusCodes } from "@react-native-google-signin/google-signin";
 import { useNavigation } from "@react-navigation/native";
 import { colors, radius, spacing, shadow, typography } from "../theme";
-import { normalizeEmail, isValidEmail, extractGoogleIdToken, friendlyAuthError } from "../utils/auth";
+import { normalizeEmail, isValidEmail, validProfileName, extractGoogleIdToken, friendlyAuthError } from "../utils/auth";
 import { PASSWORD_RULES, failedPasswordRules } from "../utils/password";
 import { assessDateOfBirth, DateOfBirthError, UnderageError, UNDERAGE_MESSAGE } from "../utils/age";
 import { holdAuthGate, releaseAuthGate } from "../utils/authGate";
@@ -74,6 +74,10 @@ export function RegistrationForm({ onResume }: { onResume?: () => void }) {
       Alert.alert("Missing Fields", "Please fill all required fields.");
       return;
     }
+    if (!validProfileName(firstName.trim()) || !validProfileName(lastName.trim())) {
+      Alert.alert("Check your name", "Use up to 80 characters per name. Letters, spaces, apostrophes, periods and hyphens are allowed.");
+      return;
+    }
     const adultDateOfBirth = getAdultDateOfBirth();
     if (!adultDateOfBirth) return;
     if (!onResume && !isValidEmail(cleanEmail)) {
@@ -85,8 +89,8 @@ export function RegistrationForm({ onResume }: { onResume?: () => void }) {
       Alert.alert("Weak Password", "Password needs:\n• " + failedRules.join("\n• "));
       return;
     }
-    const digitsOnly = emergencyContact.replace(/\D/g, "");
-    if (emergencyContact && (digitsOnly.length < 7 || digitsOnly.length > 15)) {
+    const digitsOnly = emergencyContact.replace(/[ ()+-]/g, "");
+    if (emergencyContact && (!/^\+?[0-9 ()-]+$/.test(emergencyContact) || !/^[0-9]{7,15}$/.test(digitsOnly))) {
       Alert.alert("Invalid Contact", "Emergency contact must be a valid phone number (7–15 digits).");
       return;
     }
@@ -281,9 +285,9 @@ export function RegistrationForm({ onResume }: { onResume?: () => void }) {
             placeholder="Phone number (7-15 digits)"
             placeholderTextColor={colors.textFaint}
             keyboardType="phone-pad"
-            maxLength={15}
+            maxLength={32}
             value={emergencyContact}
-            onChangeText={(text) => setEmergencyContact(text.replace(/[^0-9]/g, "").slice(0, 15))}
+            onChangeText={setEmergencyContact}
             onFocus={handleEmergencyContactFocus}
           />
           <Text style={styles.hint}>Only shown to you during a crisis moment — never shared</Text>

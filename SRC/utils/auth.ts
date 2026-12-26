@@ -1,9 +1,32 @@
 export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
+  return email.replace(/^ +| +$/g, '').toLowerCase();
 }
 
 export function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  if (email.length > 320 || /[\s\p{Cc}\p{Cf}]/u.test(email)) return false;
+  const [local, domain, extra] = email.split('@');
+  if (!local || !domain || extra !== undefined || local.length > 64 || domain.length > 253) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..') ||
+      /[<>(),;:"\\[\]]/.test(local)) return false;
+  const labels = domain.split('.');
+  return labels.length >= 2 && labels.every(label =>
+    label.length > 0 && label.length <= 63 && !label.startsWith('-') &&
+    !label.endsWith('-') && /^[\p{L}\p{M}\p{N}-]+$/u.test(label));
+}
+
+export function validProfileName(name: string): boolean {
+  return name.length > 0 && name.length <= 80 &&
+    /^[\p{L}\p{M} .’'\u200c\u200d-]+$/u.test(name) && /\p{L}/u.test(name);
+}
+
+export function googleProfileName(displayName: string | null) {
+  const name = (displayName || '').trim();
+  const [firstName, ...rest] = name.split(' ');
+  const lastName = rest.join(' ').trim();
+  return {
+    firstName: validProfileName(firstName) ? firstName : 'Friend',
+    lastName: validProfileName(lastName) ? lastName : '',
+  };
 }
 
 export function extractGoogleIdToken(userInfo: any): string | null {

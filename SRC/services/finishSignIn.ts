@@ -1,6 +1,7 @@
 import auth from '@react-native-firebase/auth';
 import firestore from '@react-native-firebase/firestore';
 import { recordAdultAge } from './ageEligibilityApi';
+import { googleProfileName } from '../utils/auth';
 
 type Profile = { firstName: string; lastName: string; gender: string; emergencyContact: string | null };
 let pending: { uid: string; dateOfBirth?: string; profile?: Profile } | undefined;
@@ -20,9 +21,8 @@ export async function finishSignIn(uid: string) {
   if (!draft || draft.uid !== uid || user?.uid !== uid) return;
   const ref = firestore().collection('users').doc(uid);
   if (!(await ref.get({ source: 'server' })).exists()) {
-    const [firstName, ...rest] = (user.displayName || '').split(' ');
     await ref.set({
-      ...(draft.profile || { firstName, lastName: rest.join(' '), gender: '', emergencyContact: null }),
+      ...(draft.profile || { ...googleProfileName(user.displayName), gender: '', emergencyContact: null }),
       email: user.email || '', tier: 'free',
       createdAt: firestore.FieldValue.serverTimestamp(),
       agreedToTermsAt: firestore.FieldValue.serverTimestamp(),

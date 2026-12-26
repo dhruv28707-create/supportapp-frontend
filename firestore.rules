@@ -30,15 +30,36 @@ service cloud.firestore {
       return ['firstName', 'lastName', 'gender', 'emergencyContact'];
     }
 
+    function namePart(value) {
+      return value is string && value.size() <= 80
+        && (value == '' || (value.matches("[\\p{L}\\p{M} .’'\\x{200c}\\x{200d}-]+")
+          && value.matches('.*\\p{L}.*')));
+    }
+
+    function validProfile(data, changed) {
+      let contact = data.get('emergencyContact', null);
+      return (!changed.hasAny(['firstName']) || namePart(data.get('firstName', '')))
+        && (!changed.hasAny(['lastName']) || namePart(data.get('lastName', '')))
+        && (!changed.hasAny(['gender']) || data.get('gender', '') in
+            ['', 'Male', 'Female', 'Other', 'Prefer not to say'])
+        && (!changed.hasAny(['emergencyContact']) || contact == null
+            || (contact is string && contact.matches('[0-9]{7,15}')));
+    }
+
     match /users/{uid} {
       allow get: if owner(uid);
       // Registration creates a profile before the app asks for a date of birth.
       allow create: if owner(uid)
         && request.resource.data.tier == 'free'
+        && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email
+        && request.resource.data.get('createdAt', request.time) == request.time
+        && request.resource.data.get('agreedToTermsAt', request.time) == request.time
+        && validProfile(request.resource.data, request.resource.data.keys())
         && request.resource.data.keys().hasOnly(profileFields().concat(
           ['email', 'tier', 'createdAt', 'agreedToTermsAt']));
       allow update: if owner(uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields());
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields())
+        && validProfile(request.resource.data, request.resource.data.diff(resource.data).affectedKeys());
 
       match /conversations/{conversationId} {
         allow read, write: if adultOwner(uid);
