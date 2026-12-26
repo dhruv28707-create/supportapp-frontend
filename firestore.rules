@@ -62,10 +62,37 @@ service cloud.firestore {
         && validProfile(request.resource.data, request.resource.data.diff(resource.data).affectedKeys());
 
       match /conversations/{conversationId} {
-        allow read, write: if adultOwner(uid);
+        function plain(value, limit) {
+          return value is string && value.size() <= limit
+            && !value.matches('(?is).*(<\\s*/?\\s*(script|iframe|object|embed|svg|html)\\b|javascript\\s*:|<[^>]*\\bon\\w+\\s*=).*');
+        }
+        function preview(data, changed) {
+          return changed.hasOnly(['title','personality','createdAt','updatedAt','lastMessage','messageCount'])
+            && (!changed.hasAny(['title']) || plain(data.title, 2000))
+            && (!changed.hasAny(['personality']) || plain(data.personality, 100))
+            && (!changed.hasAny(['createdAt']) || data.createdAt == request.time)
+            && (!changed.hasAny(['updatedAt']) || data.updatedAt == request.time)
+            && (!changed.hasAny(['lastMessage']) || plain(data.lastMessage, 8192))
+            && (!changed.hasAny(['messageCount']) || (data.messageCount is int && data.messageCount >= 0));
+        }
+        allow read, delete: if adultOwner(uid);
+        allow create: if adultOwner(uid) && preview(request.resource.data, request.resource.data.keys());
+        allow update: if adultOwner(uid) && preview(request.resource.data,
+          request.resource.data.diff(resource.data).affectedKeys());
 
         match /messages/{messageId} {
-          allow read, write: if adultOwner(uid);
+          // Only Admin SDK writes replayable replies. Keep legacy local AI bubbles.
+          function validMessage(data) {
+            return data.keys().hasOnly(['text','content','sender','role','personality','religionSubType','createdAt'])
+              && data.createdAt == request.time
+              && plain(data.personality, 100) && plain(data.get('religionSubType', ''), 100)
+              && data.text == data.content && data.text.size() > 0
+              && ((data.sender == 'user' && data.role == 'user' && plain(data.text, 2000))
+                || (data.sender == 'ai' && data.role == 'assistant' && plain(data.text, 8192)));
+          }
+          allow read, delete: if adultOwner(uid);
+          allow create: if adultOwner(uid) && !messageId.matches('reply-.*')
+            && validMessage(request.resource.data);
         }
       }
     }
