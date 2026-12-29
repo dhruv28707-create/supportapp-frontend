@@ -37,14 +37,10 @@ export async function checkForUpdate(onSupportEmail?: (email: string) => void): 
     const latest = Number(cfg?.latestVersionCode) || 0;
     const storeUrl: unknown = Platform.OS === 'ios' ? cfg?.storeUrls?.ios : cfg?.storeUrls?.android;
     // A remote update prompt may only open an official store over HTTPS.
-    const storePrefix = Platform.OS === 'ios'
-      ? 'https://apps.apple.com/'
-      : 'https://play.google.com/store/apps/details?';
-    if (typeof storeUrl !== 'string' || !storeUrl.startsWith(storePrefix)) return null;
-    if (Platform.OS === 'android' &&
-        storeUrl.slice(storePrefix.length).split('&').filter(p => p.startsWith('id=')).join() !== 'id=com.supportapp') {
-      return null;
-    }
+    if (typeof storeUrl !== 'string') return null;
+    if (Platform.OS === 'android') {
+      if (storeUrl !== 'https://play.google.com/store/apps/details?id=com.safespace') return null;
+    } else if (Platform.OS !== 'ios' || !/^https:\/\/apps\.apple\.com\/(?:[a-z]{2}\/)?app\/(?:[^/?#\s]+\/)?id\d+(?:\?[^#\s]*)?$/i.test(storeUrl)) return null;
 
     const required = min > 0 && installed < min;
     const available = latest > 0 && installed < latest;
