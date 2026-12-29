@@ -1,4 +1,4 @@
-package com.supportapp
+package com.safespace
 
 import android.Manifest
 import android.app.NotificationChannel

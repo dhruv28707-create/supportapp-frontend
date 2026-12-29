@@ -1,6 +1,15 @@
 pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
 plugins { id("com.facebook.react.settings") }
-extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+extensions.configure(com.facebook.react.ReactSettingsExtension) { ex ->
+    // React Native also caches the package name. Refresh it when the namespace changes.
+    def projectRoot = settings.layout.rootDirectory.dir("../")
+    ex.autolinkLibrariesFromCommand(
+        ["node", "node_modules/react-native/cli.js", "config"],
+        projectRoot.asFile,
+        projectRoot.files("yarn.lock", "package-lock.json", "package.json", "react-native.config.js",
+                          "android/app/build.gradle")
+    )
+}
 rootProject.name = 'supportapp'
 include ':app'
 includeBuild('../node_modules/@react-native/gradle-plugin')

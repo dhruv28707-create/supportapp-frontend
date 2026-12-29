@@ -1,4 +1,4 @@
-package com.supportapp
+package com.safespace
 
 import android.app.NotificationManager
 import com.facebook.react.ReactActivity

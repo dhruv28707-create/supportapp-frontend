@@ -1,11 +1,13 @@
 /**
- * Release signing credentials. Lives in android/keystore.properties (gitignored).
+ * CI can mount a private properties file outside the checkout. A configured
+ * override must never silently fall back to the developer's signing key.
  * Release packaging requires the configured production key.
  * See https://reactnative.dev/docs/signed-apk-android
  */
-def keystorePropertiesFile = rootProject.file("keystore.properties")
+def signingFile = providers.environmentVariable("SAFESPACE_SIGNING_PROPERTIES")
+def keystorePropertiesFile = rootProject.file(signingFile.getOrElse("keystore.properties"))
 def keystoreProperties = new Properties()
-if (keystorePropertiesFile.exists()) {
+if (keystorePropertiesFile.isFile()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
 
@@ -14,7 +16,7 @@ def releaseKeystoreFile = (keystorePropertiesFile.exists() && keystoreProperties
     ? file(keystoreProperties["storeFile"])
     : null
 def releaseSigningConfigured = releaseKeystoreFile != null
-    && releaseKeystoreFile.exists()
+    && releaseKeystoreFile.isFile()
     && requiredKeystoreProperties.every { keystoreProperties[it] }
 
 apply plugin: "com.android.application"
@@ -95,9 +97,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.supportapp"
+    namespace "com.safespace"
     defaultConfig {
-        applicationId "com.supportapp"
+        applicationId "com.safespace"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 2
@@ -133,16 +135,37 @@ android {
     }
 }
 
-tasks.configureEach { task ->
-    if (task.name in ["assembleRelease", "bundleRelease", "packageRelease"]) {
-        task.doFirst {
-            if (!releaseSigningConfigured) {
-                throw new GradleException(
-                    "Release signing is not configured. Create android/keystore.properties with " +
-                    "storeFile, storePassword, keyAlias and keyPassword, and make sure storeFile exists."
-                )
-            }
+// Keep sideloaded APKs compact. API 28+ otherwise stores DEX uncompressed.
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    variant.packaging.dex.useLegacyPackaging.set(true)
+}
+
+// Public SHA-256 fingerprint of the existing sideloaded APK signing certificate.
+def expectedSigner = "d610417ff4bc59ae1850932019dd47412bbd6cf10a1c9ad18366fad6b02af799"
+def verifyReleaseSigner = tasks.register("verifyReleaseSigner") {
+    doLast {
+        if (!releaseSigningConfigured) {
+            throw new GradleException("Release signing configuration missing or incomplete.")
         }
+        def password = keystoreProperties.getProperty("storePassword").toCharArray()
+        try {
+            def store = java.security.KeyStore.getInstance(releaseKeystoreFile, password)
+            def alias = keystoreProperties.getProperty("keyAlias")
+            def cert = store.getCertificate(alias)
+            if (!store.isKeyEntry(alias) || !cert ||
+                java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded).encodeHex().toString() != expectedSigner) {
+                throw new GradleException("Unexpected release signer. Check the original keystore and alias.")
+            }
+            cert.checkValidity()
+        } finally {
+            java.util.Arrays.fill(password, (char) 0)
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name in ["preReleaseBuild", "validateSigningRelease", "packageRelease", "signReleaseBundle"]) {
+        task.dependsOn(verifyReleaseSigner)
     }
 }
 

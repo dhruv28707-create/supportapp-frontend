@@ -1,4 +1,4 @@
-package com.supportapp
+package com.safespace
 
 import android.app.Application
 import com.facebook.react.PackageList

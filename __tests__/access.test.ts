@@ -1,4 +1,4 @@
-import { contactSupport } from '../SRC/services/support';
+import { contactSupport, dialNumber } from '../SRC/services/support';
 import { Linking, Platform } from 'react-native';
 import auth from '@react-native-firebase/auth';
 import { isAdminUser } from '../SRC/utils/admin';
@@ -27,15 +27,23 @@ test('authenticated calls only accept backend API paths', async () => {
 
 test('Android updates must point to the SafeSpace Play Store listing', async () => {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
-  const store = 'https://play.google.com/store/apps/details?id=com.supportapp';
+  const store = 'https://play.google.com/store/apps/details?id=com.safespace';
   const fetch = jest.spyOn(global, 'fetch');
-  for (const android of ['https://example.org/', store + '.other', store]) {
+  for (const android of [null, 'https://example.org/', store + '.other', store.replace('safespace', 'supportapp'),
+    store + '&id=other', store + '#fragment', store]) {
     fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
       latestVersionCode: 3, storeUrls: { android },
     }) } as Response);
     const result = await checkForUpdate();
     if (android === store) expect(result?.storeUrl).toBe(store);
     else expect(result).toBeNull();
+  }
+});
+
+test('dialer accepts formatted phone numbers without dial controls', () => {
+  expect(dialNumber('+1 (202) 555-0142')).toBe('+12025550142');
+  for (const invalid of ['1234567,123', '*1234567#', 'tel:1234567', '1234567;89', {}, null]) {
+    expect(dialNumber(invalid)).toBeNull();
   }
 });
 
