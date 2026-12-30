@@ -519,9 +519,23 @@ export default function ChatScreen() {
           });
           // A snapshot may arrive between tokens or before a local write is visible.
           if (savedMessages.length) {
-            for (const message of savedMessages) pendingIds.current.delete(message.id);
+            // Local echoes can roll back. Only retire a bubble after server confirmation.
             const pending = new Set(pendingIds.current);
-            setMessages(prev => [...savedMessages, ...prev.filter(m => pending.has(m.id))]);
+            for (const doc of snapshot.docs) {
+              pending.delete(doc.id);
+              if (!doc.metadata?.hasPendingWrites) pendingIds.current.delete(doc.id);
+            }
+            setMessages(prev => {
+              const merged = [...savedMessages];
+              for (const message of prev) {
+                if (!pending.has(message.id)) continue;
+                const reply = message.sender === "user"
+                  ? merged.findIndex(m => m.id === "reply-" + message.id) : -1;
+                if (reply < 0) merged.push(message);
+                else merged.splice(reply, 0, message);
+              }
+              return merged;
+            });
           }
           setLoadedThread(conversationId);
         },

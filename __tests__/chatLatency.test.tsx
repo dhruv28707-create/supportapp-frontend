@@ -64,6 +64,29 @@ test('the reply stays visible and the next send unlocks while saves and usage ar
   jest.restoreAllMocks();
 }, 20000);
 
+test('a rolled-back Firestore write keeps the user bubble before its reply until confirmed', async () => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.mocked(saveChatMessage).mockClear().mockImplementation(() => new Promise(() => {}));
+  jest.mocked(sendChatMessage).mockResolvedValueOnce({ status: 200, body: { historySaved: true, reply: 'Hey!' } });
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<ChatScreen />); });
+  const input = () => tree.root.findByType(TextInput).props;
+  const rows = () => tree.root.findByType(FlatList).props.data.map((m: { text: string }) => m.text);
+  await act(async () => { input().onChangeText('Hello'); });
+  await act(async () => { input().onSubmitEditing(); });
+  const id = jest.mocked(saveChatMessage).mock.calls[0][1].id;
+  const user = { id, data: () => ({ sender: 'user', text: 'Hello' }) };
+  const ai = { id: 'reply-' + id, data: () => ({ sender: 'ai', text: 'Hey!' }) };
+  await act(async () => { mockSnapshot({ docs: [{ ...user, metadata: { hasPendingWrites: true } }] }); });
+  expect(rows()).toEqual(['Hello', 'Hey!']);
+  await act(async () => { mockSnapshot({ docs: [ai] }); });
+  expect(rows()).toEqual(['Hello', 'Hey!']);
+  await act(async () => { mockSnapshot({ docs: [user, ai] }); });
+  expect(rows()).toEqual(['Hello', 'Hey!']);
+  await act(async () => { tree.unmount(); });
+  jest.restoreAllMocks();
+}, 20000);
+
 test('reconnect retries the identical turn once and merges the saved reply without another write', async () => {
   jest.useFakeTimers();
   jest.mocked(saveChatMessage).mockClear().mockResolvedValue(undefined);
