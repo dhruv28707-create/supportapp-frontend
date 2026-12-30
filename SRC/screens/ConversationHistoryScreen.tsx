@@ -14,7 +14,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import firestore from "@react-native-firebase/firestore";
 import auth from "@react-native-firebase/auth";
-import { colors } from "../theme";
+import { colors, companionThemes } from "../theme";
 import { isRetiredPersonality, normalizeGuidePath } from "../constants";
 
 type HistoryNavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -37,11 +37,7 @@ const personalityEmoji: Record<string, string> = {
 };
 
 const personalityColor: Record<string, string> = {
-  Father: "#007FFF", Mother: "#B39DDB", Brother: "#32CD32", Sister: "#FF69B4",
-  Friend: "#FF9F80", "Best Friend": "#FFAB8F", Mentor: "#C8B560", Guide: "#9575CD",
-  Guide_spiritual: "#C8B560", Guide_humanity: "#BDBDBD",
-  Boyfriend: "#5B9BD5", Girlfriend: "#E91E8C", Husband: "#5C6BC0", Wife: "#E91E63",
-  Stranger: "#78909C",
+  Friend: "#FF9F80", Boyfriend: "#5B9BD5", Girlfriend: "#E91E8C", Husband: "#5C6BC0", Wife: "#E91E63",
 };
 
 // Retired personas (Friend, Husband, Wife, Boyfriend, Girlfriend) keep their
@@ -217,7 +213,7 @@ export default function ConversationHistoryScreen() {
   }, []);
 
   const renderConversation = ({ item }: { item: Conversation }) => {
-    const color = personalityColor[item.personality] ?? colors.primary;
+    const color = companionThemes[item.personality]?.headerBg ?? personalityColor[item.personality] ?? colors.primary;
     const emoji = personalityEmoji[item.personality] ?? "💬";
     const avatarBg = { backgroundColor: withAlpha(color, "22") };
 
@@ -239,7 +235,7 @@ export default function ConversationHistoryScreen() {
             <Text style={styles.cardTime}>{formatTime(item.updatedAt)}</Text>
           </View>
           <View style={styles.cardBottom}>
-            <Text style={[styles.cardPersonality, { color }]}>
+            <Text style={[styles.cardPersonality, { color: companionThemes[item.personality]?.aiBubbleText ?? color }]}>
               {displayLabel(item.personality)}
             </Text>
             <Text style={styles.cardDot}>·</Text>
@@ -254,7 +250,7 @@ export default function ConversationHistoryScreen() {
 
   const renderFilterPill = (filter: string) => {
     const isActive = activeFilter === filter;
-    const color = filter === "All" ? colors.primary : (personalityColor[filter] ?? colors.primary);
+    const color = filter === "All" ? colors.primary : (companionThemes[filter]?.sendBtn ?? personalityColor[filter] ?? colors.primary);
     const emoji = filter === "All" ? "💬" : (personalityEmoji[filter] ?? "💬");
     return (
       <TouchableOpacity

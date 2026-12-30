@@ -85,3 +85,22 @@ export const typography = {
 
 export const theme = { colors, radius, spacing, shadow, typography };
 export default theme;
+
+function companion(accent: string, tint: string, ink: string, action = accent, onAccent = "#FFFFFF") {
+  return { headerBg: accent, safeBg: accent, headerText: onAccent, headerSub: onAccent,
+    aiBubbleBg: tint, aiBubbleText: ink, avatarBg: accent + "33", inputBorder: action,
+    sendBtn: action, typingColor: action };
+}
+
+export const companionThemes: Record<string, ReturnType<typeof companion>> = {
+  Father: companion("#4682B4", "#EAF3FB", "#173C5B", "#305F87", "#07121A"),
+  Mother: companion("#EC008C", "#FFEBF6", "#65003D", "#A00060", "#19000C"),
+  Brother: companion("#00FF7F", "#E4FFF1", "#004426", "#007341", "#00351C"),
+  Sister: companion("#AF088F", "#FCEBFA", "#59094B"),
+  "Best Friend": companion("#EE9A4D", "#FFF1E2", "#602B09", "#984407", "#482000"),
+  Mentor: companion("#99191E", "#FDEDEC", "#601115"),
+  Guide: companion("#735351", "#F7EEEB", "#482C2B"),
+  Stranger: companion("#483C32", "#F3EFEB", "#392C22"),
+};
+companionThemes.Guide_spiritual = companionThemes.Guide;
+companionThemes.Guide_humanity = companionThemes.Guide;

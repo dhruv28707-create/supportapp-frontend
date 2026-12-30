@@ -72,11 +72,11 @@ const labels = {
 export function Skeleton({ screen }: { screen: keyof typeof labels }) {
   const phase = useCycle(1800);
   const opacity = phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.95, 0.48, 0.95] });
-  const grid = screen === 'companions';
+  const companions = screen === 'companions';
   const pricing = screen === 'pricing';
   return (
     <Animated.View accessible accessibilityRole="progressbar" accessibilityLabel={labels[screen]}
-      pointerEvents="none" style={[s.placeholder, grid && s.grid, pricing && s.pricing, { opacity }]}>
+      pointerEvents="none" style={[s.placeholder, companions && s.companions, pricing && s.pricing, { opacity }]}>
       {screen === 'chat' ? (
         [false, true, false, true, false].map((mine, i) => (
           <View key={i} style={[s.turn, mine && s.mine]}>
@@ -87,13 +87,13 @@ export function Skeleton({ screen }: { screen: keyof typeof labels }) {
             </View>
           </View>
         ))
-      ) : grid ? (
-        Array.from({ length: 8 }, (_, i) => (
-          <View key={i} style={s.card}>
-            <View style={[s.fill, s.avatar]} />
-            <View style={[s.fill, { width: i % 3 === 0 ? '56%' : '42%' }]} />
-          </View>
-        ))
+      ) : companions ? (
+        <View style={s.card}>
+          <View style={[s.fill, s.avatar]} />
+          <View style={[s.fill, { width: '42%' }]} />
+          <View style={[s.fill, { width: '76%' }]} />
+          <View style={[s.fill, { width: '60%' }]} />
+        </View>
       ) : (
         <>
           {pricing && <View style={s.options}><View style={s.plan} /><View style={s.plan} /></View>}
@@ -129,8 +129,8 @@ const s = StyleSheet.create({
   small: { width: 3, height: 3, opacity: 0.65 },
   placeholder: { padding: 16, gap: 12, overflow: 'hidden' },
   fill: { height: 11, backgroundColor: colors.borderStrong, borderRadius: 8 },
-  grid: { padding: 0, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 14, columnGap: 0 },
-  card: { width: '47%', height: 114, alignItems: 'center', justifyContent: 'center', gap: 12,
+  companions: { alignItems: 'center', justifyContent: 'center', flexGrow: 1 },
+  card: { width: '86%', height: 280, alignItems: 'center', justifyContent: 'center', gap: 12,
     backgroundColor: colors.primarySofter, borderRadius: 20 },
   avatar: { width: 46, height: 46, borderRadius: 23 },
   chatAvatar: { width: 32, height: 32, borderRadius: 16 },

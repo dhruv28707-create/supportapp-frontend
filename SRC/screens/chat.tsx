@@ -22,146 +22,12 @@ import { CRISIS_HELPLINES, FALLBACK_PERSONALITY, getRetiredPersonalityLabel, isS
 import { isCrisisMessage } from "../utils/crisisDetection";
 import { apiFetch, sendChatMessage } from "../api/client";
 import { useCountdown, formatCountdown, useOnlineStatus } from "../hooks/useCountdown";
-import { colors } from "../theme";
+import { colors, companionThemes } from "../theme";
 import { Skeleton, ThinkingOrb } from "../components/LoadingFeedback";
 import { isTransientNetworkError } from "../utils/network";
 import NetInfo from "@react-native-community/netinfo";
 
 type ChatNavProp = NativeStackNavigationProp<RootStackParamList>;
-
-const PERSONALITY_THEME: Record<string, {
-  headerBg: string;
-  headerText: string;
-  headerSub: string;
-  safeBg: string;
-  aiBubbleBg: string;
-  aiBubbleText: string;
-  avatarBg: string;
-  inputBorder: string;
-  sendBtn: string;
-  typingColor: string;
-}> = {
-  Father: {
-    headerBg: "#007FFF",
-    headerText: "#FFFFFF",
-    headerSub: "#C5DEFA",
-    safeBg: "#007FFF",
-    aiBubbleBg: "#E0EFFF",
-    aiBubbleText: "#002244",
-    avatarBg: "#6CA6D9",
-    inputBorder: "#6CA6D9",
-    sendBtn: "#007FFF",
-    typingColor: "#4A7FAA",
-  },
-  Mother: {
-    headerBg: "#B39DDB",
-    headerText: "#FFFFFF",
-    headerSub: "#EDE7F6",
-    safeBg: "#B39DDB",
-    aiBubbleBg: "#EDE7F6",
-    aiBubbleText: "#2A0050",
-    avatarBg: "#C8A2C8",
-    inputBorder: "#B39DDB",
-    sendBtn: "#9575CD",
-    typingColor: "#7B5EA7",
-  },
-  Brother: {
-    headerBg: "#32CD32",
-    headerText: "#003300",
-    headerSub: "#C8E6C9",
-    safeBg: "#32CD32",
-    aiBubbleBg: "#E8F5E9",
-    aiBubbleText: "#003300",
-    avatarBg: "#66BB6A",
-    inputBorder: "#66BB6A",
-    sendBtn: "#2E7D32",
-    typingColor: "#388E3C",
-  },
-  Sister: {
-    headerBg: "#FF69B4",
-    headerText: "#FFFFFF",
-    headerSub: "#FFE4EE",
-    safeBg: "#FF69B4",
-    aiBubbleBg: "#FFE4EE",
-    aiBubbleText: "#5C001A",
-    avatarBg: "#FF9BBF",
-    inputBorder: "#FF69B4",
-    sendBtn: "#C71585",
-    typingColor: "#AD1457",
-  },
-  "Best Friend": {
-    headerBg: "#FFAB8F",
-    headerText: "#5C2200",
-    headerSub: "#FFF3EC",
-    safeBg: "#FFAB8F",
-    aiBubbleBg: "#FFF3EC",
-    aiBubbleText: "#5C2200",
-    avatarBg: "#FFDAB9",
-    inputBorder: "#FFAB8F",
-    sendBtn: "#E07050",
-    typingColor: "#A04830",
-  },
-  Mentor: {
-    headerBg: "#C8B560",
-    headerText: "#4A4000",
-    headerSub: "#FFFDE7",
-    safeBg: "#C8B560",
-    aiBubbleBg: "#FFFDE7",
-    aiBubbleText: "#4A4000",
-    avatarBg: "#FFF176",
-    inputBorder: "#C8B560",
-    sendBtn: "#A08F20",
-    typingColor: "#7A6A10",
-  },
-  Guide: {
-    headerBg: "#F5F0FF",
-    headerText: "#4A007A",
-    headerSub: "#EDE0FF",
-    safeBg: "#F5F0FF",
-    aiBubbleBg: "#EDE0FF",
-    aiBubbleText: "#2A0050",
-    avatarBg: "#9575CD",
-    inputBorder: "#9575CD",
-    sendBtn: "#7B1FA2",
-    typingColor: "#4A007A",
-  },
-  Guide_spiritual: {
-    headerBg: "#FFFDE7",
-    headerText: "#5C5000",
-    headerSub: "#FFF9C4",
-    safeBg: "#FFFDE7",
-    aiBubbleBg: "#FFF9C4",
-    aiBubbleText: "#4A4000",
-    avatarBg: "#FFF176",
-    inputBorder: "#C8B560",
-    sendBtn: "#A08F20",
-    typingColor: "#7A6A10",
-  },
-  Guide_humanity: {
-    headerBg: "#E0E0E0",
-    headerText: "#333333",
-    headerSub: "#F5F5F5",
-    safeBg: "#E0E0E0",
-    aiBubbleBg: "#FAFAFA",
-    aiBubbleText: "#333333",
-    avatarBg: "#F5F5F5",
-    inputBorder: "#BDBDBD",
-    sendBtn: "#757575",
-    typingColor: "#616161",
-  },
-  Stranger: {
-    headerBg: "#455A64",
-    headerText: "#FFFFFF",
-    headerSub: "#CFD8DC",
-    safeBg: "#455A64",
-    aiBubbleBg: "#ECEFF1",
-    aiBubbleText: "#263238",
-    avatarBg: "#78909C",
-    inputBorder: "#78909C",
-    sendBtn: "#455A64",
-    typingColor: "#546E7A",
-  },
-};
 
 const DEFAULT_THEME = {
   headerBg: colors.primary,
@@ -353,7 +219,7 @@ export default function ChatScreen() {
   const isStranger = isStrangerPersonality(personality);
 
   const themeKey = personality === "Guide" && religionSubType ? `Guide_${religionSubType}` : personality;
-  const theme = PERSONALITY_THEME[themeKey] ?? DEFAULT_THEME;
+  const theme = companionThemes[themeKey] ?? DEFAULT_THEME;
 
   const { refreshPlan, isLimitReached, nextRefreshAt, unlimited } = useToken();
   // Server-unlimited accounts never see quota/refill UI (§E).
@@ -1219,7 +1085,7 @@ export default function ChatScreen() {
               disabled={serviceRetryHold || loading}
               activeOpacity={0.85}
             >
-              <Text style={[styles.upgradeBtnText, { color: theme.headerText }]}>
+              <Text style={[styles.upgradeBtnText, { color: "#FFFFFF" }]}>
                 {serviceRetryHold ? "Retry soon" : "Retry ↺"}
               </Text>
             </TouchableOpacity>
@@ -1261,7 +1127,7 @@ export default function ChatScreen() {
               onPress={() => navigation.navigate("Paywall")}
               activeOpacity={0.85}
             >
-              <Text style={[styles.upgradeBtnText, { color: theme.headerText }]}>Upgrade ✨</Text>
+              <Text style={[styles.upgradeBtnText, { color: "#FFFFFF" }]}>Upgrade ✨</Text>
             </TouchableOpacity>
           </View>
         ) : cooldownBannerActive ? (
@@ -1289,7 +1155,7 @@ export default function ChatScreen() {
               onPress={() => setLimitSignal(CLEAR_LIMIT_SIGNAL)}
               activeOpacity={0.85}
             >
-              <Text style={[styles.upgradeBtnText, { color: theme.headerText }]}>Dismiss</Text>
+              <Text style={[styles.upgradeBtnText, { color: "#FFFFFF" }]}>Dismiss</Text>
             </TouchableOpacity>
           </View>
         ) : null}

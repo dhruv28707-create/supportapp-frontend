@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import {
   StyleSheet,
+  useWindowDimensions,
   Text,
   TouchableOpacity,
   View,
@@ -18,86 +19,13 @@ import {
   FALLBACK_PERSONALITY,
   TIER_UNLOCKS,
   getRequiredPlan,
-  isStrangerPersonality,
   VALID_PERSONALITIES,
   VALID_RELIGIONS,
 } from "../constants";
 import TrialBanner from "../components/TrialBanner";
-import { colors } from "../theme";
+import { colors, companionThemes } from "../theme";
 
 type LobbyNavProp = NativeStackNavigationProp<RootStackParamList, "Lobby">;
-
-const PERSONALITY_COLORS: Record<string, {
-  bg: string;
-  border: string;
-  selectedBg: string;
-  labelColor: string;
-  selectedLabelColor: string;
-}> = {
-  Father: {
-    bg: "#E0EFFF",
-    border: "#6CA6D9",
-    selectedBg: "#C5DEFA",
-    labelColor: "#003366",
-    selectedLabelColor: "#002244",
-  },
-  Mother: {
-    bg: "#EDE7F6",
-    border: "#B39DDB",
-    selectedBg: "#D8C4F0",
-    labelColor: "#3D007A",
-    selectedLabelColor: "#2A0050",
-  },
-  Brother: {
-    bg: "#E8F5E9",
-    border: "#66BB6A",
-    selectedBg: "#C8E6C9",
-    labelColor: "#1B5E20",
-    selectedLabelColor: "#003300",
-  },
-  Sister: {
-    bg: "#FFE4EE",
-    border: "#FF69B4",
-    selectedBg: "#FFB6C1",
-    labelColor: "#7A0020",
-    selectedLabelColor: "#5C001A",
-  },
-  "Best Friend": {
-    bg: "#FFF3EC",
-    border: "#FFAB8F",
-    selectedBg: "#FFDAB9",
-    labelColor: "#7A3000",
-    selectedLabelColor: "#5C2200",
-  },
-  Mentor: {
-    bg: "#FFFDE7",
-    border: "#C8B560",
-    selectedBg: "#FFF176",
-    labelColor: "#5C5000",
-    selectedLabelColor: "#4A4000",
-  },
-  Guide: {
-    bg: "#F5F0FF",
-    border: "#9575CD",
-    selectedBg: "#EDE0FF",
-    labelColor: "#4A007A",
-    selectedLabelColor: "#2A0050",
-  },
-  Stranger: {
-    bg: "#ECEFF1",
-    border: "#78909C",
-    selectedBg: "#CFD8DC",
-    labelColor: "#263238",
-    selectedLabelColor: "#102027",
-  },
-  Custom: {
-    bg: "#F5F0F0",
-    border: colors.primary,
-    selectedBg: "#F0E0D0",
-    labelColor: colors.text,
-    selectedLabelColor: colors.primaryDarker,
-  }
-};
 
 const RELIGION_COLORS: Record<string, {
   bg: string;
@@ -111,15 +39,17 @@ const RELIGION_COLORS: Record<string, {
 };
 
 const personalities = [
-  { id: "Father",      emoji: "👨", label: "Father"      },
-  { id: "Mother",      emoji: "👩", label: "Mother"      },
-  { id: "Brother",     emoji: "👦", label: "Brother"     },
-  { id: "Sister",      emoji: "👧", label: "Sister"      },
-  { id: "Best Friend", emoji: "💯", label: "Best Friend" },
-  { id: "Mentor",      emoji: "🎓", label: "Mentor"      },
-  { id: "Guide",       emoji: "🙏", label: "Guide"       },
-  { id: "Stranger",    emoji: "🎭", label: "Stranger" },
+  { id: "Father",      emoji: "👨", description: "Talk through a tough decision with someone steady who believes in you." },
+  { id: "Mother",      emoji: "👩", description: "Tell me about your day, even the parts you kept to yourself. I will listen." },
+  { id: "Brother",     emoji: "👦", description: "Vent, joke around or ask for an honest second opinion. I have your back." },
+  { id: "Sister",      emoji: "👧", description: "Talk about relationships, little worries or big feelings without being judged." },
+  { id: "Best Friend", emoji: "💯", description: "Share the good news, the messy bits and the things only a friend would get." },
+  { id: "Mentor",      emoji: "🎓", description: "Untangle a problem, explore your options and find one next step you can take." },
+  { id: "Guide",       emoji: "🙏", description: "Explore what matters to you through spiritual reflection or everyday compassion." },
+  { id: "Stranger",    emoji: "🎭", description: "Speak freely in an anonymous chat. No conversation history is saved." },
 ];
+
+const wheel = [personalities[personalities.length - 1], ...personalities, personalities[0]];
 
 const religions = [
   { id: "spiritual", label: "Spiritual", emoji: "✨" },
@@ -137,14 +67,17 @@ export default function LobbyScreen() {
     refreshFailed,
     refreshPlan,
   } = useToken();
-  const [selected, setSelected] = useState<string>(FALLBACK_PERSONALITY);
+  const { width } = useWindowDimensions();
+  const step = Math.min(400, Math.round(width * 0.8));
+  const carousel = useRef<ScrollView>(null);
+  const [index, setIndex] = useState(() => personalities.findIndex(p => p.id === FALLBACK_PERSONALITY));
+  const selected = personalities[index].id;
+  const theme = companionThemes[selected];
+  const moveTo = (page: number, animated = true) =>
+    carousel.current?.scrollTo({ x: page * step, animated });
   const [showReligionModal, setShowReligionModal] = useState(false);
   const [selectedReligion, setSelectedReligion] = useState("spiritual");
 
-  // Until the server has answered for the first time we do not know what is
-  // unlocked. Showing the free personalities as unlocked in that gap is what
-  // made every launch flash Father/Mother/Brother/Sister, so the cards wait
-  // (dimmed, not tappable) instead of guessing.
   const isChecking = loading && accessiblePersonas === null;
 
   // Which personalities are unlocked is decided by the SERVER: the free ones
@@ -158,40 +91,12 @@ export default function LobbyScreen() {
     unlimited
       ? VALID_PERSONALITIES
       : accessiblePersonas ?? tierList ?? TIER_UNLOCKS.free;
-  const unlockedKey = unlockedPersonalities.join("|");
+  const locked = !unlockedPersonalities.includes(selected);
 
   const lockedMessage = (personaId: string) =>
     accessiblePersonas
       ? `${personaId} isn't part of your plan yet. Subscribe to it to unlock!`
       : `${personaId} needs the ${getRequiredPlan(personaId) === 'ultimate' ? 'Ultimate' : 'Pro'} plan. Upgrade to unlock!`;
-
-  // Keep the highlighted card on something the user can actually open.
-  useEffect(() => {
-    if (isChecking) return;
-    if (!unlockedPersonalities.includes(selected)) {
-      setSelected(unlockedPersonalities[0] ?? FALLBACK_PERSONALITY);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isChecking, unlockedKey, selected]);
-
-  const handlePersonalitySelect = (id: string) => {
-    if (isChecking) return;
-    if (!unlockedPersonalities.includes(id)) {
-      Alert.alert(
-        "Locked 🔒",
-        lockedMessage(id),
-        [
-          { text: "Maybe Later", style: "cancel" },
-          { text: isTrial ? "See plans ✨" : "Subscribe ✨", onPress: () => navigation.navigate("Paywall") },
-        ]
-      );
-      return;
-    }
-    setSelected(id);
-    if (id === "Guide") {
-      setShowReligionModal(true);
-    }
-  };
 
   const getReligionLabel = (id: string) => {
     const r = religions.find((item) => item.id === id);
@@ -200,13 +105,13 @@ export default function LobbyScreen() {
 
   const handleChat = () => {
     if (isChecking) return;
-    if (!unlockedPersonalities.includes(selected)) {
+    if (locked) {
       Alert.alert(
         "Locked 🔒",
         lockedMessage(selected),
         [
           { text: "Maybe Later", style: "cancel" },
-          { text: "Subscribe ✨", onPress: () => navigation.navigate("Paywall") },
+          { text: isTrial ? "See plans" : "Subscribe ✨", onPress: () => navigation.navigate("Paywall") },
         ]
       );
       return;
@@ -221,26 +126,13 @@ export default function LobbyScreen() {
     }
   };
 
-  const getCardColors = (id: string, isSelected: boolean) => {
-    if (id === "Guide" && isSelected) {
-      const rc = RELIGION_COLORS[selectedReligion] ?? RELIGION_COLORS.General;
-      return { bg: rc.activeBg, border: rc.border, labelColor: rc.labelColor };
-    }
-    const cardColors = PERSONALITY_COLORS[id] ?? PERSONALITY_COLORS.Custom;
-    return {
-      bg: isSelected ? cardColors.selectedBg : cardColors.bg,
-      border: isSelected ? cardColors.border : "transparent",
-      labelColor: isSelected ? cardColors.selectedLabelColor : cardColors.labelColor,
-    };
-  };
-
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={styles.headerTitle}>SafeSpace</Text>
-        <Text style={styles.headerSub}>You are not alone 🌿</Text>
-      </View>
+          <Text style={styles.headerSub}>You are not alone 🌿</Text>
+        </View>
 
         <TouchableOpacity
           style={styles.settingsBtn}
@@ -253,69 +145,97 @@ export default function LobbyScreen() {
         </TouchableOpacity>
       </View>
 
-      <View style={styles.content}>
-        <TrialBanner compact />
+      <ScrollView style={styles.content} contentContainerStyle={{ flexGrow: 1 }}>
+        <View style={{ paddingHorizontal: 20 }}>
+          <TrialBanner compact />
 
-        <Text style={styles.sectionTitle}>Choose Your Companion</Text>
-        <Text style={styles.sectionSub}>Who do you want to talk to today?</Text>
+          <Text style={styles.sectionTitle}>Choose Your Companion</Text>
+          <Text style={styles.sectionSub}>Swipe to find someone to talk to.</Text>
 
-        {!isChecking && refreshFailed && accessiblePersonas === null && (
-          <TouchableOpacity
-            style={styles.checkingRow}
-            onPress={() => refreshPlan().catch(() => {})}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.checkingText}>Couldn't load your plan. Tap to retry.</Text>
-          </TouchableOpacity>
-        )}
+          {!isChecking && refreshFailed && accessiblePersonas === null && (
+            <TouchableOpacity
+              style={styles.checkingRow}
+              onPress={() => refreshPlan().catch(() => {})}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.checkingText}>Couldn't load your plan. Tap to retry.</Text>
+            </TouchableOpacity>
+          )}
 
-        <ScrollView
-          contentContainerStyle={isChecking ? undefined : styles.grid}
-          showsVerticalScrollIndicator={false}
-        >
-
-          {isChecking ? <Skeleton screen="companions" /> : personalities.map((p) => {
-            const isSelected = selected === p.id;
-            const isLocked = !unlockedPersonalities.includes(p.id);
-            const cardColors = getCardColors(p.id, isSelected);
-
-            const cardStyle = { backgroundColor: cardColors.bg, borderColor: cardColors.border };
-            const isStranger = isStrangerPersonality(p.id);
-
-            return (
-              <TouchableOpacity
-                key={p.id}
-                style={[
-                  styles.card,
-                  cardStyle,
-                  isSelected && styles.cardSelected,
-                  isLocked && styles.cardLocked,
-                ]}
-                onPress={() => handlePersonalitySelect(p.id)}
-                activeOpacity={0.8}
-              >
-                {isLocked && (
-                  <View style={styles.proBadge}>
-                    <Text style={styles.proText}>🔒</Text>
+        </View>
+        {isChecking ? <Skeleton screen="companions" /> : (
+          <View style={styles.picker}>
+            <ScrollView
+              key={step}
+              ref={carousel}
+              horizontal
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={{ paddingHorizontal: (width - step) / 2 }}
+              onContentSizeChange={() => moveTo(index + 1, false)}
+              snapToInterval={step}
+              disableIntervalMomentum
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={({ nativeEvent }) => {
+                const page = Math.round(nativeEvent.contentOffset.x / step);
+                setIndex((page + personalities.length - 1) % personalities.length);
+              }}
+              onMomentumScrollEnd={({ nativeEvent }) => {
+                const page = Math.round(nativeEvent.contentOffset.x / step);
+                setIndex((page + personalities.length - 1) % personalities.length);
+                // The two end cards mirror the opposite end for a continuous swipe.
+                if (page === 0) moveTo(personalities.length, false);
+                if (page === wheel.length - 1) moveTo(1, false);
+              }}
+            >
+              {wheel.map((p, page) => {
+                const palette = companionThemes[p.id];
+                const active = page === index + 1;
+                const unavailable = !unlockedPersonalities.includes(p.id);
+                return (
+                  <View key={page} style={{ width: step, padding: 7 }}
+                    accessibilityElementsHidden={!active}
+                    importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
+                    <View style={[styles.card, { backgroundColor: palette.aiBubbleBg, borderColor: palette.headerBg }]}>
+                      {unavailable && <Text style={[styles.lock, { color: palette.aiBubbleText }]}>Locked</Text>}
+                      <View style={[styles.portrait, { backgroundColor: palette.headerBg }]}>
+                        <Text style={styles.cardEmoji} allowFontScaling={false}>{p.emoji}</Text>
+                      </View>
+                      <Text style={[styles.cardLabel, { color: palette.aiBubbleText }]}>{p.id}</Text>
+                      <Text style={[styles.description, { color: palette.aiBubbleText }]}>{p.description}</Text>
+                      {p.id === "Guide" && !unavailable && (
+                        <TouchableOpacity accessibilityRole="button" style={styles.path}
+                          onPress={() => setShowReligionModal(true)}>
+                          <Text style={{ color: palette.aiBubbleText, fontWeight: "700" }}>
+                            {getReligionLabel(selectedReligion)} · Change path
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   </View>
-                )}
-                <Text style={styles.cardEmoji}>{p.emoji}</Text>
-                <Text style={[styles.cardLabel, { color: cardColors.labelColor }]}>
-                  {p.label}
-                </Text>
-                {isStranger && (
-                  <Text style={styles.strangerSub}>Anonymous · No history</Text>
-                )}
-                {isSelected && p.id === "Guide" && (
-                  <Text style={[styles.religionTag, { color: RELIGION_COLORS[selectedReligion]?.border ?? "#9575CD" }]}>
-                    {getReligionLabel(selectedReligion)}
-                  </Text>
-                )}
+                );
+              })}
+            </ScrollView>
+            <View style={styles.controls}>
+              <TouchableOpacity style={styles.arrow} accessibilityRole="button" accessibilityLabel="Previous companion"
+                onPress={() => moveTo(index)}>
+                <Text style={styles.chevron}>{"\u2039"}</Text>
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
+              <View style={styles.dots} accessible accessibilityLiveRegion="polite"
+                accessibilityLabel={selected + ", " + (index + 1) + " of " + personalities.length}>
+                {personalities.map((p, i) => (
+                  <View key={p.id} style={[styles.dot, i === index && { width: 22, backgroundColor: theme.sendBtn }]} />
+                ))}
+              </View>
+              <TouchableOpacity style={styles.arrow} accessibilityRole="button" accessibilityLabel="Next companion"
+                onPress={() => moveTo(index + 2)}>
+                <Text style={styles.chevron}>{"\u203a"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </ScrollView>
 
       <View style={styles.footer}>
         <TouchableOpacity
@@ -325,7 +245,7 @@ export default function LobbyScreen() {
           activeOpacity={0.85}
         >
           <Text style={styles.startButtonText}>
-            Start Chat {selected === "Guide" ? `· ${getReligionLabel(selectedReligion)}` : selected === "Stranger" ? "· Anonymous" : ""}
+            {isChecking ? "Start Chat" : locked ? "Unlock " + selected : "Chat with " + selected}
           </Text>
           <Text style={styles.startArrow}>→</Text>
         </TouchableOpacity>
@@ -440,7 +360,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingTop: 24,
-    paddingHorizontal: 20,
   },
 
   sectionTitle: {
@@ -456,58 +375,24 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 20,
   },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    paddingBottom: 120,
-  },
+  picker: { flexGrow: 1, justifyContent: "center", paddingBottom: 14 },
   card: {
-    width: "47%",
-    borderWidth: 1.5,
-    borderRadius: 20,
-    paddingVertical: 20,
-    paddingHorizontal: 12,
-    alignItems: "center",
-    marginBottom: 14,
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
+    flexGrow: 1, borderWidth: 2, borderRadius: 30, paddingHorizontal: 22, paddingVertical: 30,
+    alignItems: "center", justifyContent: "center", minHeight: 300,
   },
-  cardEmoji: { fontSize: 36, marginBottom: 8 },
-  cardSelected: { borderWidth: 2 },
-  cardLocked: { opacity: 0.5 },
-  cardLabel: { fontSize: 15, fontWeight: "600" },
-  religionTag: { fontSize: 11, marginTop: 4, fontWeight: "500" },
-  proBadge: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    backgroundColor: "#E8A84A",
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  proText: { fontSize: 10, fontWeight: "800", color: "#FFF", letterSpacing: 0.5 },
-  freeBadge: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    backgroundColor: "#2E7D32",
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  freeBadgeText: { fontSize: 10, fontWeight: "800", color: "#FFF", letterSpacing: 0.5 },
-  strangerSub: { fontSize: 11, marginTop: 4, fontWeight: "500", color: "#546E7A", textAlign: "center" },
+  portrait: { width: 104, height: 104, borderRadius: 52, alignItems: "center", justifyContent: "center" },
+  cardEmoji: { fontSize: 56 },
+  cardLabel: { fontSize: 26, fontWeight: "800", marginTop: 16, textAlign: "center" },
+  description: { fontSize: 16, lineHeight: 24, textAlign: "center", marginTop: 8 },
+  lock: { fontSize: 12, fontWeight: "700", marginBottom: 8 },
+  path: { marginTop: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 24, backgroundColor: "#FFFFFF" },
+  controls: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16, marginTop: 10 },
+  arrow: { width: 46, height: 46, alignItems: "center", justifyContent: "center", borderRadius: 23, backgroundColor: colors.primarySofter },
+  chevron: { color: colors.primaryDarker, fontSize: 32, lineHeight: 36 },
+  dots: { flexDirection: "row", alignItems: "center", gap: 7 },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.borderStrong },
   strangerNote: { fontSize: 12, color: colors.textMuted, textAlign: "center", marginTop: 8 },
   footer: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
     backgroundColor: colors.background,
     paddingHorizontal: 24,
     paddingTop: 12,
