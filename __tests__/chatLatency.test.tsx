@@ -1,11 +1,11 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, FlatList, TextInput, Text } from 'react-native';
+import { AccessibilityInfo, FlatList, TextInput, Text, TouchableOpacity } from 'react-native';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { ThinkingOrb } from '../SRC/components/LoadingFeedback';
 import ChatScreen from '../SRC/screens/chat';
 import { saveChatMessage } from '../SRC/services/saveChatMessage';
-import { sendChatMessage } from '../SRC/api/client';
+import { apiFetch, sendChatMessage } from '../SRC/api/client';
 
 let mockPersonality = 'Best Friend';
 jest.mock('@react-navigation/native', () => ({
@@ -19,7 +19,7 @@ jest.mock('../SRC/context/TokenContext', () => ({
   useToken: () => ({ refreshPlan: () => new Promise(() => {}) }),
 }));
 jest.mock('../SRC/services/saveChatMessage', () => ({ saveChatMessage: jest.fn() }));
-jest.mock('../SRC/api/client', () => ({ sendChatMessage: jest.fn() }));
+jest.mock('../SRC/api/client', () => ({ sendChatMessage: jest.fn(), apiFetch: jest.fn() }));
 let mockSnapshot: (snapshot: unknown) => void;
 jest.mock('@react-native-firebase/firestore', () => () => {
   const ref = {
@@ -88,7 +88,84 @@ test('a rolled-back Firestore write keeps the user bubble before its reply until
   jest.restoreAllMocks();
 }, 20000);
 
-test.each(['Father', 'Mother', 'Brother', 'Sister', 'Best Friend', 'Mentor', 'Guide_spiritual', 'Guide_humanity', 'Stranger'])(
+const personalities = ['Father', 'Mother', 'Brother', 'Sister', 'Best Friend', 'Mentor', 'Guide_spiritual', 'Guide_humanity', 'Stranger'];
+
+test.each(personalities)('%s closes before first token and reopens without resending', async personality => {
+  mockPersonality = personality;
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.mocked(saveChatMessage).mockClear().mockResolvedValue(undefined);
+  jest.mocked(apiFetch).mockClear();
+  jest.mocked(sendChatMessage).mockClear().mockImplementation((_body, _token, signal) =>
+    new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('Chat request aborted')));
+    }));
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => { tree = Renderer.create(<ChatScreen />); });
+    await act(async () => { tree.root.findByType(TextInput).props.onChangeText('Hello'); });
+    await act(async () => { tree.root.findByType(TextInput).props.onSubmitEditing(); });
+    const [{ turnId }, , signal] = jest.mocked(sendChatMessage).mock.calls[0];
+    const listener = mockSnapshot;
+    await act(async () => { tree.unmount(); });
+    expect(signal?.aborted).toBe(true);
+    expect(apiFetch).not.toHaveBeenCalled();
+    await act(async () => { tree = Renderer.create(<ChatScreen />); });
+    const rows = () => tree.root.findByType(FlatList).props.data
+      .filter((m: { isConversationMessage: boolean }) => m.isConversationMessage)
+      .map((m: { text: string }) => m.text);
+    if (personality === 'Stranger') {
+      expect(mockSnapshot).toBe(listener);
+      expect(rows()).toEqual([]);
+      expect(saveChatMessage).not.toHaveBeenCalled();
+    } else {
+      const user = { id: turnId, data: () => ({ sender: 'user', text: 'Hello' }) };
+      const ai = { id: 'reply-' + turnId, data: () => ({ sender: 'ai', text: 'Hi!' }) };
+      await act(async () => { mockSnapshot({ docs: [user] }); });
+      expect(rows()).toEqual(['Hello']);
+      await act(async () => { mockSnapshot({ docs: [ai, user] }); });
+      await act(async () => { mockSnapshot({ docs: [user, ai] }); });
+      expect(rows()).toEqual(['Hello', 'Hi!']);
+      expect(saveChatMessage).toHaveBeenCalledTimes(1);
+    }
+    expect(sendChatMessage).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { tree?.unmount(); });
+    mockPersonality = 'Best Friend';
+    jest.restoreAllMocks();
+  }
+});
+
+test('only an explicit Stop sends the active saved turn to the cancellation endpoint', async () => {
+  jest.useFakeTimers();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.mocked(apiFetch).mockClear().mockResolvedValue({ status: 204 } as Response);
+  jest.mocked(sendChatMessage).mockClear().mockImplementation((_body, _token, signal) =>
+    new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('Chat request aborted')));
+    }));
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => { tree = Renderer.create(<ChatScreen />); });
+    await act(async () => { tree.root.findByType(TextInput).props.onChangeText('Hello'); });
+    await act(async () => { tree.root.findByType(TextInput).props.onSubmitEditing(); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+    const stop = tree.root.findAllByType(TouchableOpacity)
+      .find(button => button.findAllByType(Text).some(t => t.props.children === 'Stop'));
+    await act(async () => { stop!.props.onPress(); });
+    const [{ turnId, threadId }, , signal] = jest.mocked(sendChatMessage).mock.calls[0];
+    expect(signal?.aborted).toBe(true);
+    expect(apiFetch).toHaveBeenCalledWith('/api/chat/stop', {
+      method: 'POST', body: JSON.stringify({ turnId, threadId }),
+    });
+    expect(sendChatMessage).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { tree?.unmount(); });
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  }
+});
+
+test.each(personalities)(
   '%s retries once on reconnect and restores only saved turns in order', async personality => {
   mockPersonality = personality;
   const privateChat = personality === 'Stranger';
