@@ -7,8 +7,9 @@ import ChatScreen from '../SRC/screens/chat';
 import { saveChatMessage } from '../SRC/services/saveChatMessage';
 import { sendChatMessage } from '../SRC/api/client';
 
+let mockPersonality = 'Best Friend';
 jest.mock('@react-navigation/native', () => ({
-  useRoute: () => ({ params: { personality: 'Best Friend', conversationId: 'chat' } }),
+  useRoute: () => ({ params: { personality: mockPersonality, conversationId: 'chat' } }),
   useNavigation: () => ({}), useFocusEffect: jest.fn(),
 }));
 jest.mock('@react-native-community/netinfo', () => ({
@@ -87,7 +88,10 @@ test('a rolled-back Firestore write keeps the user bubble before its reply until
   jest.restoreAllMocks();
 }, 20000);
 
-test('reconnect retries the identical turn once and merges the saved reply without another write', async () => {
+test.each(['Father', 'Mother', 'Brother', 'Sister', 'Best Friend', 'Mentor', 'Guide_spiritual', 'Guide_humanity', 'Stranger'])(
+  '%s retries once on reconnect and restores only saved turns in order', async personality => {
+  mockPersonality = personality;
+  const privateChat = personality === 'Stranger';
   jest.useFakeTimers();
   jest.mocked(saveChatMessage).mockClear().mockResolvedValue(undefined);
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
@@ -114,23 +118,61 @@ test('reconnect retries the identical turn once and merges the saved reply witho
     expect(jest.mocked(sendChatMessage).mock.calls[0][2]?.aborted).toBe(true);
     const original = jest.mocked(sendChatMessage).mock.calls[0][0];
     expect(original.turnId).toBeTruthy();
+    const [base, path] = personality.split('_');
+    expect(original.personality).toBe(base);
+    expect(original.religionSubType).toBe(path);
+    expect(original.threadId).toBe(privateChat ? undefined : 'chat');
     const docs = [
       { id: original.turnId, data: () => ({ sender: 'user', text: 'Hello' }) },
       { id: 'reply-' + original.turnId, data: () => ({ sender: 'ai', text: 'Hey!' }) },
     ];
-    await act(async () => { mockSnapshot({ docs }); });
-    jest.mocked(sendChatMessage).mockResolvedValueOnce({ status: 200, body: { historySaved: true, reply: 'Hey!' } });
+    if (!privateChat) await act(async () => { mockSnapshot({ docs }); });
+    jest.mocked(sendChatMessage).mockResolvedValueOnce({ status: 200, body: { historySaved: !privateChat, reply: 'Hey!' } });
     await act(async () => { input().onChangeText('Keep my draft'); });
     for (let i = 0; i < 2; i++) {
       await act(async () => { update({ isConnected: true, isInternetReachable: true } as NetInfoState); });
     }
     expect(sendChatMessage).toHaveBeenCalledTimes(2);
     expect(jest.mocked(sendChatMessage).mock.calls[1][0]).toEqual(original);
-    expect(saveChatMessage).toHaveBeenCalledTimes(1);
+    expect(saveChatMessage).toHaveBeenCalledTimes(privateChat ? 0 : 1);
     expect(input().value).toBe('Keep my draft');
-    expect(tree.root.findByType(FlatList).props.data.map((m: { text: string }) => m.text)).toEqual(['Hello', 'Hey!']);
+    const rows = () => tree.root.findByType(FlatList).props.data
+      .filter((m: { isConversationMessage: boolean }) => m.isConversationMessage)
+      .map((m: { text: string }) => m.text);
+    expect(rows()).toEqual(['Hello', 'Hey!']);
+    jest.mocked(sendChatMessage).mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 8000));
+      return { status: 200, body: { historySaved: !privateChat, reply: 'Second answer' } };
+    });
+    await act(async () => { input().onSubmitEditing(); });
+    const second = jest.mocked(sendChatMessage).mock.calls[2][0];
+    expect(second.turnId).not.toBe(original.turnId);
+    await act(async () => { await jest.advanceTimersByTimeAsync(8000); });
+    const expected = ['Hello', 'Hey!', 'Keep my draft', 'Second answer'];
+    expect(rows()).toEqual(expected);
+    expect(saveChatMessage).toHaveBeenCalledTimes(privateChat ? 0 : 2);
+    const previousListener = mockSnapshot;
+    await act(async () => { tree.unmount(); });
+    await act(async () => { tree = Renderer.create(<ChatScreen />); });
+    if (privateChat) {
+      expect(mockSnapshot).toBe(previousListener);
+      expect(rows()).toEqual([]);
+    } else {
+      expect(mockSnapshot).not.toBe(previousListener);
+      const complete = [...docs,
+        { id: second.turnId, data: () => ({ sender: 'user', text: 'Keep my draft' }) },
+        { id: 'reply-' + second.turnId, data: () => ({ sender: 'ai', text: 'Second answer' }) }];
+      await act(async () => { mockSnapshot({ docs }); });
+      await act(async () => { mockSnapshot({ docs: complete }); });
+      await act(async () => { mockSnapshot({ docs: complete }); });
+      expect(rows()).toEqual(expected);
+      // A pending serverTimestamp or clock skew can put a reply first.
+      await act(async () => { mockSnapshot({ docs: [...docs, complete[3], complete[2]] }); });
+      expect(rows()).toEqual(expected);
+    }
   } finally {
     await act(async () => { tree?.unmount(); });
+    mockPersonality = 'Best Friend';
     jest.restoreAllMocks();
     jest.useRealTimers();
   }

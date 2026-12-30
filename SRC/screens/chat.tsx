@@ -526,13 +526,24 @@ export default function ChatScreen() {
               if (!doc.metadata?.hasPendingWrites) pendingIds.current.delete(doc.id);
             }
             setMessages(prev => {
-              const merged = [...savedMessages];
+              const byId = new Map(savedMessages.map(message => [message.id, message]));
               for (const message of prev) {
-                if (!pending.has(message.id)) continue;
-                const reply = message.sender === "user"
-                  ? merged.findIndex(m => m.id === "reply-" + message.id) : -1;
-                if (reply < 0) merged.push(message);
-                else merged.splice(reply, 0, message);
+                if (pending.has(message.id)) byId.set(message.id, message);
+              }
+              // Device and server timestamps may disagree. Keep each turn at its first appearance.
+              const merged: Message[] = [];
+              for (const message of byId.values()) {
+                const id = message.sender === "ai" && message.id.startsWith("reply-")
+                  ? message.id.slice(6) : message.id;
+                const question = byId.get(id);
+                const answer = byId.get("reply-" + id);
+                if (question?.sender === "user" && answer?.sender === "ai") {
+                  merged.push(question, answer);
+                  byId.delete(question.id);
+                  byId.delete(answer.id);
+                } else {
+                  merged.push(message);
+                }
               }
               return merged;
             });
