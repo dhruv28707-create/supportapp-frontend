@@ -20,7 +20,7 @@ import auth from "@react-native-firebase/auth";
 import { useToken } from "../context/TokenContext";
 import { CRISIS_HELPLINES, FALLBACK_PERSONALITY, getRetiredPersonalityLabel, isStrangerPersonality, normalizeGuidePath, VALID_PERSONALITIES } from "../constants";
 import { isCrisisMessage } from "../utils/crisisDetection";
-import { sendChatMessage } from "../api/client";
+import { apiFetch, sendChatMessage } from "../api/client";
 import { useCountdown, formatCountdown, useOnlineStatus } from "../hooks/useCountdown";
 import { colors } from "../theme";
 import { Skeleton, ThinkingOrb } from "../components/LoadingFeedback";
@@ -924,6 +924,10 @@ export default function ChatScreen() {
       } catch (error: any) {
         if (__DEV__) console.log("handleSend error:", error?.message);
         dropPartialStream();
+        if (controller.signal.aborted && retryTurn.current?.stopped) {
+          retryTurn.current = null;
+          return;
+        }
         if (isTransientNetworkError(error)) {
           setServiceError({ hit: true, message: currentInput, reason: "network" });
           return;
@@ -1163,7 +1167,16 @@ export default function ChatScreen() {
               Still waiting for a reply. Check your connection if this continues.
             </Text>
             <TouchableOpacity accessibilityRole="button" hitSlop={10} onPress={() => {
-              if (retryTurn.current) retryTurn.current.stopped = true;
+              const turn = retryTurn.current;
+              if (turn) {
+                turn.stopped = true;
+                if (turn.thread && turn.uid === auth().currentUser?.uid) {
+                  void apiFetch('/api/chat/stop', {
+                    method: 'POST',
+                    body: JSON.stringify({ turnId: turn.message.id, threadId: turn.thread }),
+                  }).catch(() => console.warn("Could not confirm chat cancellation"));
+                }
+              }
               activeRequest.current?.abort();
             }}>
               <Text style={{ color: theme.aiBubbleText }}>Stop</Text>
